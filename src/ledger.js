@@ -10,24 +10,67 @@ const STAMP = 'memory-derivation-stamp'
 const LOCK_WAIT_MS = 12000
 const LOCK_TTL_MS = 30000
 const sleepSync = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+const PROJECTION_CONFIG_KEYS = ['max_summary_chars', 'max_raw_chars', 'max_item_chars', 'max_rollout_summaries', 'max_rollout_chars']
+
+function projectionFilesSame(a, b) {
+  const keys = Object.keys(a).sort()
+  return keys.length === Object.keys(b).length && keys.every((key, n) => Object.keys(b).sort()[n] === key && a[key] === b[key])
+}
+export function computeAuthorityHash(state) {
+  const { projections, projectionHash, authorityHash, ...authority } = state
+  return sha(JSON.stringify(authority), 64)
+}
+export function projectionConfigHash(config) {
+  return sha(JSON.stringify(Object.fromEntries(PROJECTION_CONFIG_KEYS.map(key => [key, config[key]]))), 64)
+}
 
 export function stampFor(state, files) {
   // The stamp commits to the authority revision and the owner-chosen secret, not just public projection bytes.
   // verifyProjection re-derives it from state.secret, so editing a note in state.json without the secret fails closed.
   return { epoch: state.epoch, revision: state.revision, hash: sha(JSON.stringify({ epoch: state.epoch, revision: state.revision, files, key: sha(state.secret) }), 64) }
 }
-export function verifyProjection(state, config) {
+export function verifyProjectionIntegrity(state) {
   if (state.revision === 0 && !state.projections) return null
   const p = state.projections
   if (!p || !p.stamp || p.stamp.epoch !== state.epoch || p.stamp.revision !== state.revision || p.stamp.hash !== state.projectionHash) throw new Error('stale_projection')
   const expected = stampFor(state, p.files)
   if (expected.hash !== p.stamp.hash || state.projectionHash !== expected.hash) throw new Error('stale_projection')
+  if (p.configHash !== undefined && typeof p.configHash !== 'string') throw new Error('stale_projection')
   if (typeof p.files['user/MEMORY.md'] !== 'string') throw new Error('stale_projection')
-  if (Object.entries(p.files).some(([rel, text]) => typeof text !== 'string' || !/^(?:user|projects\/[a-f0-9]{24})\/(?:MEMORY\.md|raw_memories\.md|memory_summary\.md|rollout_summaries\/session-[a-f0-9]{24}\.md)$/.test(rel))) throw new Error('stale_projection')
+  if (Object.entries(p.files).some(([rel, text]) => typeof text !== 'string' || !/^(?:user|projects\/(?:[a-f0-9]{24}|global))\/(?:MEMORY\.md|raw_memories\.md|memory_summary\.md|rollout_summaries\/session-[a-f0-9]{24}\.md)$/.test(rel))) throw new Error('stale_projection')
+  return p
+}
+function verifyAuthority(state) {
+  if (state.authorityHash === undefined) return
+  if (typeof state.authorityHash !== 'string' || state.authorityHash !== computeAuthorityHash(state)) throw new Error('stale_authority')
+}
+function rebuildProjection(state, config) {
+  const files = renderViews(state, config).files
+  const stamp = stampFor(state, files)
+  state.projections = { stamp, files, configHash: projectionConfigHash(config) }
+  state.projectionHash = stamp.hash
+}
+function reconcileProjection(state, config) {
+  const p = verifyProjectionIntegrity(state)
+  if (!p) return
+  const current = projectionConfigHash(config)
+  const actual = renderViews(state, config).files
+  if (p.configHash === current) {
+    if (!projectionFilesSame(actual, p.files)) throw new Error('stale_projection')
+    return
+  }
+  // v0.1.0 stored no config fingerprint. If the current render still matches, adopt it; otherwise
+  // treat the difference as a legitimate configuration change and repair the derived projection.
+  if (p.configHash === undefined && projectionFilesSame(actual, p.files)) { p.configHash = current; return }
+  rebuildProjection(state, config)
+}
+export function verifyProjection(state, config) {
+  const p = verifyProjectionIntegrity(state)
+  if (!p) return null
+  if (p.configHash !== projectionConfigHash(config)) throw new Error('stale_projection')
   // Re-render from the authority and compare bytes. A changed state body with an untouched cached projection is stale.
   const actual = renderViews(state, config).files
-  const keys = Object.keys(actual).sort()
-  if (keys.length !== Object.keys(p.files).length || keys.some((k, n) => Object.keys(p.files).sort()[n] !== k || actual[k] !== p.files[k])) throw new Error('stale_projection')
+  if (!projectionFilesSame(actual, p.files)) throw new Error('stale_projection')
   return p
 }
 function writeAtomic(file, content) {
@@ -57,7 +100,7 @@ export class Ledger {
     }
     let state
     try { state = JSON.parse(raw) } catch { throw new MemoryError('state_corrupt', 500) }
-    try { checkState(state, this.config); if (state.revision > 0) verifyProjection(state, this.config) } catch (err) {
+    try { checkState(state, this.config); verifyAuthority(state); if (state.revision > 0 || state.projections) reconcileProjection(state, this.config) } catch (err) {
       if (err instanceof MemoryError) throw err
       throw new MemoryError('state_corrupt', 500)
     }
@@ -123,11 +166,12 @@ export class Ledger {
         const result = fn(state)
         if (result && typeof result.then === 'function') throw new MemoryError('async_transaction_forbidden')
         state.revision = before + 1
+        state.authorityHash = computeAuthorityHash(state)
         state.projections = null; state.projectionHash = ''
         checkState(state, this.config)
         const files = renderViews(state, this.config).files
         const stamp = stampFor(state, files)
-        state.projections = { stamp, files }; state.projectionHash = stamp.hash
+        state.projections = { stamp, files, configHash: projectionConfigHash(this.config) }; state.projectionHash = stamp.hash
         checkState(state, this.config)
         // Authority and all readable projections share one atomic file. No old deleted value survives this replace.
         writeAtomic(this.stateFile, JSON.stringify(state))

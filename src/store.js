@@ -27,7 +27,8 @@ export function checkState(s, config) {
   if (!s || s.version !== VERSION || !Number.isInteger(s.revision) || s.revision < 0 || typeof s.epoch !== 'string' || typeof s.secret !== 'string'
     || typeof s.projectionHash !== 'string' || !Array.isArray(s.items) || !Array.isArray(s.tombstones) || !Array.isArray(s.pending) || !Array.isArray(s.rollouts)
     || !s.sessions || typeof s.sessions !== 'object' || Array.isArray(s.sessions) || typeof s.stats !== 'object' || !s.stats) throw new Error('invalid_state')
-  if (s.items.some(i => !i || typeof i.id !== 'string' || !isSafeScope(i.scope) || typeof i.content !== 'string' || typeof i.version !== 'number' || typeof i.valid !== 'boolean')) throw new Error('invalid_state')
+  if (s.items.some(i => !i || typeof i.id !== 'string' || !isSafeScope(i.scope) || typeof i.content !== 'string' || typeof i.version !== 'number' || typeof i.valid !== 'boolean'
+    || (i.evidenceIds !== undefined && (!Array.isArray(i.evidenceIds) || i.evidenceIds.some(id => typeof id !== 'string'))))) throw new Error('invalid_state')
   if (codePoints(JSON.stringify(s)) > config.max_state_chars) throw new MemoryError('capacity_state', 413)
   return s
 }
@@ -86,7 +87,7 @@ function freshId(state, scope, type, key, content, salt = '') {
   for (;;) { const id = sha(JSON.stringify([state.epoch, state.revision, scope, type, key ?? '', content, salt, n++]), 12); if (!state.items.some(i => i.id === id) && !state.tombstones.some(t => t.id === id)) return id }
 }
 export function addItem(state, input, config, now, { strict = true, scope } = {}) {
-  exactKeys(input, ['content', 'type'], ['scope', 'key', 'tags', 'sourceKind', 'via', 'confidence', 'createdAt', 'originSession', 'events'], 'invalid_add_fields')
+  exactKeys(input, ['content', 'type'], ['scope', 'key', 'tags', 'sourceKind', 'via', 'confidence', 'createdAt', 'originSession', 'events', 'evidenceIds'], 'invalid_add_fields')
   const targetScope = scope ?? input.scope
   // The adapter resolves public scope names from the authenticated session. Domain callers pass actual scope keys.
   if (!isSafeScope(targetScope) || (input.scope !== undefined && input.scope !== targetScope)) throw new MemoryError('invalid_scope')
@@ -105,10 +106,12 @@ export function addItem(state, input, config, now, { strict = true, scope } = {}
   if (input.confidence !== undefined && (typeof input.confidence !== 'number' || !Number.isFinite(input.confidence) || input.confidence < 0 || input.confidence > 1)) throw new MemoryError('invalid_confidence')
   if (sourceKind === 'transcript' && (input.confidence === undefined || input.confidence < 0.6)) throw new MemoryError('invalid_confidence')
   if (input.via !== undefined && !['user', 'extraction', 'consolidation', 'explicit'].includes(input.via)) throw new MemoryError('invalid_via')
+  if (input.evidenceIds !== undefined && (!Array.isArray(input.evidenceIds) || input.evidenceIds.length > 8 || input.evidenceIds.some(id => typeof id !== 'string' || !/^[a-f0-9]{12}$/.test(id)))) throw new MemoryError('invalid_evidence')
   const createdAt = input.createdAt ?? now
   const item = { id: freshId(state, targetScope, input.type, key, content), scope: targetScope, type: input.type, ...(key ? { key } : {}), content, tags,
     sourceKind, via: input.via ?? (sourceKind === 'explicit' ? 'explicit' : 'extraction'), originSession: input.originSession ?? null,
     events: (input.events ?? []).slice(0, 8).map(e => ({ seq: e.seq, redacted: clip(redact(String(e.redacted ?? '')), 160) })),
+    ...(input.evidenceIds?.length ? { evidenceIds: [...new Set(input.evidenceIds)] } : {}),
     createdAt, updatedAt: createdAt, version: 1, valid: true, ...(input.confidence !== undefined ? { confidence: input.confidence } : {}) }
   state.items.push(item)
   return item
@@ -138,6 +141,7 @@ export function updateItem(state, id, changes, config, now, { automatic = false,
     if (changes.needsVerification !== undefined) { if (changes.needsVerification) updated.needsVerification = true; else delete updated.needsVerification }
   } else { updated.via = 'user'; delete updated.needsVerification }
   if (content !== item.content || type !== item.type || key !== item.key || JSON.stringify(tags) !== JSON.stringify(item.tags)) state.rollouts = state.rollouts.filter(r => r.scope !== item.scope)
+  if (!automatic && (content !== item.content || type !== item.type)) updated.events = (item.events ?? []).map(e => ({ seq: e.seq, redacted: '' }))
   state.items[state.items.indexOf(item)] = updated
   return updated
 }
@@ -283,7 +287,7 @@ export function injectText(state, config, scope, budget = config.max_inject_char
   const fixed = codePoints(head) + 1 + codePoints(guard) + 2 + codePoints(tail)
   for (const i of rows) {
     const t = line(i); const next = full + (full ? '\n' : '') + t
-    if (fixed + codePoints(next) > budget) break
+    if (fixed + codePoints(next) > budget) continue
     full = next
   }
   if (!full) return ''
@@ -318,18 +322,26 @@ export function tokens(query) {
   }
   return [...out].slice(0, 32)
 }
-export function searchState(state, scope, query, limit, config) {
+function searchMatches(state, scope, query, config) {
   if (typeof query !== 'string' || !query.trim() || codePoints(query) > 256) throw new MemoryError('invalid_query')
   if (!isSafeScope(scope)) throw new MemoryError('invalid_scope')
-  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) throw new MemoryError('invalid_limit')
-  const max = Math.min(Math.max(1, limit ?? 5), 20)
   const q = tokens(query); if (!q.length) throw new MemoryError('invalid_query')
-  const rows = usableItems(state, 'all').filter(i => i.scope === USER_SCOPE || (scope !== USER_SCOPE && i.scope === scope)).map(i => {
+  return usableItems(state, 'all').filter(i => i.scope === USER_SCOPE || (scope !== USER_SCOPE && i.scope === scope)).map(i => {
     const hay = `${i.content}\n${i.key ?? ''}\n${i.tags.join(' ')}\n${i.type}`.toLowerCase()
     let score = 0; for (const t of q) if (hay.includes(t)) score += /[a-z0-9]/.test(t) ? 3 : 2
     if (i.content.toLowerCase().includes(query.toLowerCase().trim())) score += 6
     return { i, score }
-  }).filter(r => r.score > 0).sort((a, b) => b.score - a.score || comparePriority(a.i, b.i) || a.i.id.localeCompare(b.i.id)).slice(0, max)
+  }).filter(r => r.score > 0).sort((a, b) => b.score - a.score || comparePriority(a.i, b.i) || a.i.id.localeCompare(b.i.id))
+}
+export function searchState(state, scope, query, limit, config) {
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) throw new MemoryError('invalid_limit')
+  const max = Math.min(Math.max(1, limit ?? 5), 20)
+  const rows = searchMatches(state, scope, query, config).slice(0, max)
   return rows.map(({ i, score }) => ({ id: i.id, scope: i.scope, type: i.type, key: i.key ?? null, content: clip(referenceText(i.content), 360), tags: i.tags, sourceKind: i.sourceKind, via: i.via, originSession: i.originSession, version: i.version, updatedAt: new Date(i.updatedAt).toISOString(), score }))
+}
+export function searchResult(state, scope, query, limit, config) {
+  const rows = searchMatches(state, scope, query, config)
+  const max = Math.min(Math.max(1, limit ?? 5), 20)
+  return { rows: rows.slice(0, max), total: rows.length }
 }
 export { clip, codePoints }

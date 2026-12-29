@@ -18,8 +18,8 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "test:layout": "node --test test/layout.test.js",
-    "test:unit": "node --test test/memory.test.js test/engine.test.js test/plugin.test.js",
-    "test:host": "node --test test/host.test.js"
+    "test:unit": "node --test test/memory.test.js test/engine.test.js test/plugin.test.js test/review.test.js",
+    "test:host": "node --test test/host.test.js test/review-host.test.js"
   },
   "exports": {
     ".": "./index.js",
