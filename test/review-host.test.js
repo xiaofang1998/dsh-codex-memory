@@ -17,7 +17,7 @@ if (ready) {
   const [cordis, testkit, llm, approval] = await Promise.all([lib('cordis'), lib('dsh-agent-loop-testkit'), lib('dsh-llm'), lib('dsh-user-approval')])
   Context = cordis.Context; kit = testkit; LlmAdapter = llm.LlmAdapter; createUserMessage = llm.createUserMessage; Approval = approval.default
 }
-async function init(t,settings={}){
+async function init(t,settings={},scenario={}){
   const tmp=fs.mkdtempDisposableSync(path.join(os.tmpdir(),'memory-host-review-'))
   assert.equal(path.dirname(tmp.path),path.resolve(os.tmpdir()))
   assert.ok(path.basename(tmp.path).startsWith('memory-host-review-'))
@@ -36,8 +36,18 @@ async function init(t,settings={}){
       requests.push({model,body:JSON.stringify(options.messages)})
       let text='Understood.'
       if(model==='extract'){
-        const seq=Number(/USER \[seq (\d+)\]/.exec(JSON.stringify(options.messages))?.[1])
-        text=JSON.stringify({summary:'',items:[{type:'preference',content:'Prefer teal',confidence:.9,sourceSeqs:[seq]}]})
+        if(scenario.repeat){
+          const input=options.messages[0].content[0].text, items=[]
+          for(const entry of input.matchAll(/USER \[seq (\d+)\]: ([^\n]+)/g)){
+            const seq=Number(entry[1]), latest=entry[2].includes('pnpm')
+            items.push({key:'manager',type:'preference',content:latest?'Use pnpm':'Use npm',confidence:.94,sourceSeqs:[seq]})
+            if(latest)items.push({key:'typescript',type:'fact',content:'Uses TypeScript',confidence:.94,sourceSeqs:[seq]})
+          }
+          text=JSON.stringify({summary:'',items:scenario.repeat.reverse?items.reverse():items})
+        }else{
+          const seq=Number(/USER \[seq (\d+)\]/.exec(JSON.stringify(options.messages))?.[1])
+          text=JSON.stringify({summary:'',items:[{type:'preference',content:'Prefer teal',confidence:.9,sourceSeqs:[seq]}]})
+        }
       }
       if(model==='review')text=JSON.stringify({summary:'',create:[],update:[],delete:[]})
       yield {type:'block-start',index:0,blockType:'text'}
@@ -102,3 +112,37 @@ hostTest('明确写入 user 的偏好应该出现在另一项目首个真实请�
   assert.equal(item.item.scope,'user')
   assert.ok(h.requests[0].body.includes('Global teal sample'))
 })
+
+for (const reverse of [false, true]) {
+  hostTest(`官方 AgentLoop 同批重复偏好保留最新陈述与来源${reverse ? '（逆序）' : ''}`, async t => {
+    const h = await init(t, { generate_memories: true, min_idle_minutes: 0, min_session_messages: 6, consolidate_every: 1, phase1_model: 'mock/extract', phase2_model: 'mock/review' }, { repeat: { reverse } })
+    const a = await h.agent('origin')
+    const waitForReview = async () => {
+      const file = path.join(h.a, '../profiles/test/state.json')
+      for (let i = 0; i < 250; i++) {
+        if (fs.existsSync(file)) {
+          const state = JSON.parse(fs.readFileSync(file, 'utf8'))
+          if (state.stats.consolidations >= 1) return state
+        }
+        await sleep(20)
+      }
+      throw Error('No committed review in 5s')
+    }
+    await h.speak(a, 'Use npm')
+    await h.speak(a, 'Use pnpm instead. Uses TypeScript.')
+    await h.speak(a, 'Final decision: use npm.')
+    const state = await waitForReview()
+    await h.speak(await h.agent('reopened'), 'hello')
+    const body = h.requests.filter(x => x.model === 'main').at(-1).body
+    const notes = (await h.call(a, 'memory_list', {})).items
+    const note = notes.find(x => x.key === 'manager')
+    const evidence = note ? (await h.call(a, 'memory_get', { id: note.id })).item.evidence : []
+    t.diagnostic(JSON.stringify({ reverse, notes: notes.map(x => x.content), evidence }))
+    assert.equal(note?.content, 'Use npm')
+    assert.ok(notes.some(x => x.key === 'typescript' && x.content === 'Uses TypeScript'))
+    assert.ok(evidence.some(e => e.text.includes('Final decision')) && evidence.some(e => e.text.includes('Use npm')))
+    assert.ok(body.includes('Use npm') && !body.includes('Use pnpm') && body.includes('Uses TypeScript'))
+    const { sha } = await import('../src/pathing.js')
+    assert.equal(state.items.find(x => x.key === 'manager').originSession, sha('origin', 24))
+  })
+}

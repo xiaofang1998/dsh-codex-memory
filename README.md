@@ -133,7 +133,7 @@
 | `memory_add` | `use_memories` 或 `generate_memories` | 新增显式记忆。需要批准。支持 `scope=project` 或 `scope=user`，用户记忆跨项目可见。类型为 `fact`、`preference`、`procedure`、`pitfall`、`project_convention` 之一。同键同内容的非临时条目会返回已有条目。 |
 | `memory_update` | `use_memories` | 按 ID 和 `version` 更新。需要批准。必须提供至少一个变更字段。省略 `key` 表示保留，`key=""` 表示移除。版本过期返回 `version_conflict`。 |
 | `memory_delete` | `use_memories` | 按 ID 和 `version` 删除。需要批准。只删除本记忆库中的权威数据、派生视图和相关摘要，不删除 DSH 会话日志。 |
-| `memory_consolidate` | `generate_memories` 且 `use_memories` | 请求对当前项目或用户作用域执行一次显式整理。需要批准。没有自动条目或待处理批次时返回 `no_auto_items`。 |
+| `memory_consolidate` | `generate_memories` 且 `use_memories` | 请求对当前项目或用户作用域执行一次显式整理。需要批准。没有自动条目或待处理批次时返回 `no_auto_items`。未配置 `phase2_model` 时会沿用发起会话当前 Agent 的模型。 |
 
 工具开关组合如下。
 
@@ -161,9 +161,10 @@
 - 只处理符合条件的根会话。子代理、side 会话、seed 会话、带父会话或非零委派深度的会话会被排除。
 - 只配对直接用户消息和最终的非中断助手文本。工具调用中的中间消息、被中断的消息、非用户来源和带工具块的回答不会被提取。
 - 文本在进入暂存前会做启发式脱敏，并受 `max_session_chars` 和 `max_model_input_chars` 限制。
-- 会话达到 `min_idle_minutes` 静默时间和 `min_session_messages` 门槛后，Stage 1 模型提取条目。
+- 会话达到 `min_idle_minutes` 静默时间和 `min_session_messages` 门槛后，Stage 1 模型提取条目。已经开始的批次按取得门槛时的快照边界分批完成剩余轮次；之后的新消息重新判断门槛。
 - 模型必须返回 JSON，条目必须带 `type`、`content`、`confidence`（0.6 到 1）和有效的 `sourceSeqs`。无效条目会被丢弃。
-- 新条目以 `needsVerification=true`、`sourceKind='transcript'`、`via='extraction'` 保存为临时候选。它们不会进入提示词，也不会被当作已确认事实使用。
+- 新条目以 `needsVerification=true`、`sourceKind='transcript'`、`via='extraction'` 保存为临时候选。它们不会进入提示词，也不会被当作已确认事实使用。相同内容的候选直接去重并保留旧待办；同一 key 的新陈述会替换尚未审核的自动候选或自动更新已复核条目，正文、当前来源证据和 `originSession` 在同一事务中更新，来源事件按 seq 排序并只保留支持当前陈述的证据。显式记忆和用户修改过的条目不会被覆盖。
+- 同一批次内同一 `scope/type/key` 的多条候选按有效用户 `sourceSeqs` 的最新序号归并，不依赖模型数组顺序；无法判定先后的冲突单独丢弃并保留 `dropped` 记录，不影响其他有效候选提交。
 - 提取成功后，暂存事件从内存移除，并写入持久化的待整理批次。容量不足或提交失败时不会留下部分批次，暂存文本仍保留。
 
 ### Stage 2 整理
@@ -173,7 +174,7 @@
 - 快照按完整条目装入 `max_model_input_chars`，优先处理 `needsVerification=true` 或有待整理批次引用的条目。只有真正进入本次模型请求的 ID 和版本才会被提交，未处理的待办保留到后续分页。
 - 模型可以创建、更新或删除自动条目，并可以保留 `needsVerification=true` 表示仍不确定。所有 ID 和版本都对照本次快照验证；新建条目必须提供有效且非空的 `evidenceIds`，并保留来源关系。
 - 提交前先在克隆状态上演练，再以原子方式提交。版本变化、条目被用户修改、容量超限或策略变化都会拒绝本次整理。
-- 通过审查的临时条目会被激活为可用记忆，除非模型明确保留 `needsVerification=true`。自动条目可能被模型改写或删除。
+- 通过审查的临时条目会被激活为可用记忆，除非模型明确保留 `needsVerification=true`。只改正文的更新也会在同一次写入中转成已确认，版本只增加一次。自动条目可能被模型改写或删除。
 - 整理成功后会生成摘要记录，引用仍然可用且已确认的条目。摘要本身是派生数据。
 
 ### 失败、重试与并发
@@ -182,6 +183,7 @@
 - 模型输出只有在收到 `finish` 且原因为 `stop` 时才接受。缺少结束标记、`max-tokens`、中止、错误事件或工具调用增量都会被拒绝。
 - 日志和错误只记录安全错误码，不记录原始模型错误消息或记忆正文。
 - 模型调用失败后不会无限自动重排。Stage 1 暂存文本可以保留在内存中，新的贡献消息或显式整理可以再次触发；持久化的待整理批次在重启后可以继续处理。
+- Stage 2 按作用域独立处理。某个项目缺少可用整理模型、模型调用失败或候选快照过大时，只保留该项目的待办并跳过本轮，其他就绪项目继续整理；来源会话的模型路由不会跨项目借用。
 - 引擎目前串行执行整理任务。`max_concurrent_jobs` 会被校验并接受，但当前实现忽略它的值。这是已知限制。
 
 ## 提示词注入
@@ -272,9 +274,7 @@ node --test test/host.test.js
 
 ### 本次验证结果
 
-- 单元、合约与审核回归测试 34 项全部通过。
-- 打包布局测试 3 项全部通过。
-- 官方运行时集成测试 6 项全部通过。
+- 当前完整测试套件 76 项全部通过，包含单元、合约、审核回归、布局和官方运行时集成测试。
 - 官方运行时版本为 DSH `0.4.0-rc.1`、Cordis `4.3.0`，Node 为 v24.19.0。
 - 所有测试使用临时存储和合成消息。没有使用真实 profile、真实用户记忆或真实凭据。
 

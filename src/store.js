@@ -53,6 +53,14 @@ export function normalizeKey(key) {
   if (typeof key !== 'string' || codePoints(key) > 96 || !/^[\p{L}\p{N}_ .:/+-]+$/u.test(key) || key.includes('..') || /(?:password|passwd|secret|token|api[_-]?key|密码|口令)\s*[:=：]/i.test(key)) throw new MemoryError('invalid_key')
   return redact(key.trim())
 }
+export function normalizeEvidence(events, limit = 8) {
+  const merged = new Map()
+  for (const event of Array.isArray(events) ? events : []) {
+    if (!event || !Number.isInteger(event.seq) || event.seq < 0) continue
+    merged.set(event.seq, { seq: event.seq, redacted: clip(redact(String(event.redacted ?? '')), 160) })
+  }
+  return [...merged.values()].sort((a, b) => a.seq - b.seq).slice(-limit)
+}
 function exactKeys(obj, required, optional = [], code = 'invalid_fields') {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new MemoryError(code)
   const allowed = new Set([...required, ...optional])
@@ -110,13 +118,13 @@ export function addItem(state, input, config, now, { strict = true, scope } = {}
   const createdAt = input.createdAt ?? now
   const item = { id: freshId(state, targetScope, input.type, key, content), scope: targetScope, type: input.type, ...(key ? { key } : {}), content, tags,
     sourceKind, via: input.via ?? (sourceKind === 'explicit' ? 'explicit' : 'extraction'), originSession: input.originSession ?? null,
-    events: (input.events ?? []).slice(0, 8).map(e => ({ seq: e.seq, redacted: clip(redact(String(e.redacted ?? '')), 160) })),
+    events: normalizeEvidence(input.events),
     ...(input.evidenceIds?.length ? { evidenceIds: [...new Set(input.evidenceIds)] } : {}),
     createdAt, updatedAt: createdAt, version: 1, valid: true, ...(input.confidence !== undefined ? { confidence: input.confidence } : {}) }
   state.items.push(item)
   return item
 }
-export function updateItem(state, id, changes, config, now, { automatic = false, scope, via } = {}) {
+export function updateItem(state, id, changes, config, now, { automatic = false, scope, via, events, originSession } = {}) {
   const item = state.items.find(i => i.id === id && i.valid)
   if (!item) throw new MemoryError('not_found_or_not_visible', 404)
   if (!automatic && scope !== undefined && item.scope !== 'user' && item.scope !== scope) throw new MemoryError('not_found_or_not_visible', 404)
@@ -139,9 +147,37 @@ export function updateItem(state, id, changes, config, now, { automatic = false,
     if (via !== undefined) { if (!['extraction', 'consolidation'].includes(via)) throw new MemoryError('invalid_via'); updated.via = via }
     if (changes.confidence !== undefined) updated.confidence = changes.confidence
     if (changes.needsVerification !== undefined) { if (changes.needsVerification) updated.needsVerification = true; else delete updated.needsVerification }
+    if (events !== undefined) updated.events = normalizeEvidence(events)
+    if (originSession !== undefined) updated.originSession = originSession
+    if (via === 'extraction') delete updated.evidenceIds
   } else { updated.via = 'user'; delete updated.needsVerification }
   if (content !== item.content || type !== item.type || key !== item.key || JSON.stringify(tags) !== JSON.stringify(item.tags)) state.rollouts = state.rollouts.filter(r => r.scope !== item.scope)
   if (!automatic && (content !== item.content || type !== item.type)) updated.events = (item.events ?? []).map(e => ({ seq: e.seq, redacted: '' }))
+  state.items[state.items.indexOf(item)] = updated
+  return updated
+}
+// Stage 1 may supersede an unreviewed automatic candidate when a newer statement
+// uses the same key. Explicit and user-edited notes never enter this path.
+export function replacePendingCandidate(state, id, input, config, now, { scope } = {}) {
+  const item = state.items.find(i => i.id === id && i.valid)
+  if (!item || (scope !== undefined && item.scope !== scope)) throw new MemoryError('not_found_or_not_visible', 404)
+  if (!item.needsVerification) throw new MemoryError('not_pending_verification', 409)
+  if (item.sourceKind === 'explicit' || item.via === 'user' || item.via === 'corrected') throw new MemoryError('explicit_priority', 409)
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new MemoryError('invalid_update_fields')
+  const type = input.type ?? item.type
+  if (!TYPES.has(type)) throw new MemoryError('invalid_type')
+  const content = normalizeContent(input.content, config, 'content', false)
+  const key = Object.hasOwn(input, 'key') ? normalizeKey(input.key) : item.key
+  const tags = input.tags === undefined ? item.tags : normalizeTags(input.tags)
+  if (keyConflict(state, item.scope, type, key, id)) throw new MemoryError('key_exists_use_update', 409)
+  if (isDeletedContent(state, item.scope, type, content)) throw new MemoryError('tombstoned_content', 409)
+  if (input.confidence !== undefined && (typeof input.confidence !== 'number' || !Number.isFinite(input.confidence) || input.confidence < 0.6 || input.confidence > 1)) throw new MemoryError('invalid_confidence')
+  const updated = { ...item, content, tags, type, events: normalizeEvidence(input.events), updatedAt: now, version: item.version + 1, via: 'extraction' }
+  if (key !== undefined) updated.key = key; else delete updated.key
+  if (input.confidence !== undefined) updated.confidence = input.confidence
+  if (input.originSession !== undefined) updated.originSession = input.originSession
+  delete updated.evidenceIds
+  if (content !== item.content || type !== item.type || key !== item.key || JSON.stringify(tags) !== JSON.stringify(item.tags)) state.rollouts = state.rollouts.filter(r => r.scope !== item.scope)
   state.items[state.items.indexOf(item)] = updated
   return updated
 }

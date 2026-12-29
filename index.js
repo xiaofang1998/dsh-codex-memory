@@ -142,7 +142,8 @@ export function apply(ctx, input = {}) {
       // Persist an explicit request as a zero-item force flag. It is not transcript content and expires at unload.
       await ledger.transact(s => {
         if (s.pending.filter(p => !p.force).length >= config.max_pending_batches) throw new MemoryError('capacity_pending', 409)
-        s.pending.push({ id: crypto.randomUUID(), sessionId: null, scope, createdAt: now(), itemIds: [], force: true })
+        // Keep the requesting session so the forced pass may reuse that session's authorized agent model.
+        s.pending.push({ id: crypto.randomUUID(), sessionId: session.header.id, scope, createdAt: now(), itemIds: [], force: true })
       })
       const e = getEngine(); e.scheduleConsolidate(0)
       return { requested: true, scope: scope === 'user' ? 'user' : 'project' }
