@@ -19,7 +19,7 @@
 它提供显式记忆工具、同步提示词注入、后台两阶段自动提取与整理，以及带恢复、版本校验和并发保护的本地持久化。
 
 > **交付状态**
-> 源码、测试和文档已完成。**本插件尚未安装或启用任何真实 DSH profile。** 本次验证只使用临时目录和合成会话，没有读取真实用户记忆、凭据或聊天记录，没有启动真实 Desktop GUI 或真实审批界面，也没有调用真实模型提供商。
+> 源码、测试和文档已完成。插件已通过 `plugin_manager` 安装并启用在本机 `desktop` profile，运行中的工具列表已包含 7 个 `memory_*` 工具。测试仍只使用临时目录和合成会话，没有读取真实用户记忆、凭据或聊天记录，没有启动真实 Desktop GUI 或真实审批界面，也没有调用真实模型提供商。
 
 ## 为什么值得装
 
@@ -40,7 +40,7 @@
       name: '@local/dsh-codex-memory'
 ```
 
-在 DSH 的插件管理界面添加这个本地目录或本地包，然后重新加载或重启 DSH。不同版本的界面入口名称可能不同，本交付没有实际点击验证。加载后应能在工具列表中看到 `memory_search` 等工具，并在系统提示词中看到 `codex-memory:reference` 段。
+在 DSH 的插件管理界面添加这个本地目录或本地包，然后重新加载或重启 DSH。不同版本的界面入口名称可能不同。也可以使用 `plugin_manager` 的 `install_bundle`，把本目录的绝对路径作为 target。本机 `desktop` profile 已通过后者安装，结果为 `application: applied`，运行中的工具列表已包含 7 个 `memory_*` 工具。
 
 插件没有 npm 发布，也没有运行时依赖。`package.json` 的 `files` 只包含运行和展示所需文件：`index.js`、`src`、`README.md`、`cordis.patch.yml`、`locale`、`docs`、`icon.svg` 和 `LICENSE`。
 
