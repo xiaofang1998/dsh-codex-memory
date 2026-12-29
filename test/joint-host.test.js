@@ -17,7 +17,7 @@ if (ready) {
   Context = cordis.Context; kit = testkit; LlmAdapter = llm.LlmAdapter; createUserMessage = llm.createUserMessage; Approval = approval.default
 }
 const hostTest = (name, fn) => test(name, { ...skip, timeout: 45000 }, fn)
-const budgetUrl = new URL('../../../dsh-tool-budget/index.js', import.meta.url)
+const budgetUrl = new URL('../../dsh-tool-budget/index.js', import.meta.url)
 const hasBudget = fs.existsSync(fileURLToPath(budgetUrl))
 const bothHostTest = (name, fn) => test(name, { ...skip, ...(hasBudget ? {} : { skip: 'dsh-tool-budget plugin is not present beside this plugin' }), timeout: 45000 }, fn)
 async function init(t,settings={},both=false,rewrite=false){

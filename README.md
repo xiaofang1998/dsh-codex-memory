@@ -3,7 +3,7 @@
 <p align="center"><strong>在dsh实现codex的记忆机制。</strong></p>
 
 <p align="center">
-  <img alt="tests" src="https://img.shields.io/badge/tests-43%2F43-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/tests-86%2F86-brightgreen">
   <img alt="runtime dependencies" src="https://img.shields.io/badge/runtime%20dependencies-0-blue">
   <img alt="DSH" src="https://img.shields.io/badge/DSH-0.4.0--rc.1-4c6ef5">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-black">
@@ -13,22 +13,20 @@
   <img src="docs/preview.svg" alt="Codex Memory: conversations become reviewed, reusable long-term memories" width="720">
 </p>
 
+面向 DeepSeek Harness（DSH）的本地长期记忆插件。包名 `@local/dsh-codex-memory`，当前版本 **v0.2.0**，纯 ESM，无第三方运行时依赖。
 
-面向 DeepSeek Harness（DSH）的本地长期记忆插件。包名 `@local/dsh-codex-memory`，纯 ESM，无第三方运行时依赖。
+它在保留 v0.1 的事务账本、作用域隔离、两阶段后台整理、显式记忆保护和 `memory_*` 工具的基础上，新增了 Agent 工具执行证据、任务经验总结、四层渐进披露、确定性相关性排序、使用反馈、生命周期归档和本地技能草稿。读取路径不调用额外模型，也不引入向量数据库、Embedding 服务或常驻进程。
 
-它提供显式记忆工具、同步提示词注入、后台两阶段自动提取与整理，以及带恢复、版本校验和并发保护的本地持久化。
-
-> **交付状态**
-> 源码、测试和文档已完成。插件已通过 `plugin_manager` 安装并启用在本机 `desktop` profile，运行中的工具列表已包含 7 个 `memory_*` 工具。测试仍只使用临时目录和合成会话，没有读取真实用户记忆、凭据或聊天记录，没有启动真实 Desktop GUI 或真实审批界面，也没有调用真实模型提供商。
+非官方社区插件，与 OpenAI、Codex 或 DeepSeek 官方无隶属关系。
 
 ## 为什么值得装
 
-- **自动记住。** 对话结束后，DSH 会在后台提炼长期偏好、事实、流程和项目约定，不需要你手动整理。
-- **不是黑盒。** 候选记忆先以 `needsVerification=true` 保存，经过第二阶段模型审查后才进入提示词；显式记忆和用户修正永远受保护。
-- **随时可控。** 7 个 `memory_*` 工具支持搜索、读取、列出、新增、更新、删除和显式整理；每次写入都单独征求批准。
-- **本地优先。** 记忆保存在本地 JSON，项目/用户作用域隔离，版本校验和原子持久化；损坏时失败关闭，不猜、不自动改写。
-
-非官方社区插件，与 OpenAI、Codex 或 DeepSeek 官方无隶属关系。
+- **从工作过程学习。** 不只看用户消息和最终回答，还从工具调用、失败状态、错误摘要、文件变更、测试结果和 Task Gate 验收记录中提炼可复用经验。
+- **长期复用。** 记住用户偏好、项目约定、项目事实、验证流程、实际踩过的坑和最终有效的解决方案，减少未来重复探索和用户再次交代。
+- **渐进披露。** 默认只注入有界的核心记忆和导航索引；详细手册、任务总结和技能草稿按需通过 `memory_search` 与 `memory_get` 获取。
+- **可控。** 7 个 `memory_*` 工具继续可用；写入仍需逐次批准；显式记忆、用户修正和固定记忆不会被自动覆盖或清理。
+- **可解释、可恢复。** 检索分数带分项；`state.json` 是唯一权威数据源；派生视图带版本戳和校验和；删除使用 tombstone 防止自动复活。
+- **本地优先。** 记忆保存在本地 JSON，项目/用户作用域隔离；模型整理只使用配置的 DSH 模型路由；记忆正文不自动上传到其他服务。
 
 ## 安装
 
@@ -40,270 +38,369 @@
       name: '@local/dsh-codex-memory'
 ```
 
-在 DSH 的插件管理界面添加这个本地目录或本地包，然后重新加载或重启 DSH。不同版本的界面入口名称可能不同。也可以使用 `plugin_manager` 的 `install_bundle`，把本目录的绝对路径作为 target。本机 `desktop` profile 已通过后者安装，结果为 `application: applied`，运行中的工具列表已包含 7 个 `memory_*` 工具。
+在 DSH 的插件管理界面添加这个本地目录或本地包，然后重新加载或重启 DSH。也可以使用 `plugin_manager` 的 `install_bundle`，把本目录的绝对路径作为 target。插件没有 npm 发布，也没有运行时依赖。
 
-插件没有 npm 发布，也没有运行时依赖。`package.json` 的 `files` 只包含运行和展示所需文件：`index.js`、`src`、`README.md`、`cordis.patch.yml`、`locale`、`docs`、`icon.svg` 和 `LICENSE`。
+公开仓库：<https://github.com/xiaofang1998/dsh-codex-memory>
 
-公开仓库和社区插件市场登记：
+## 推荐配置
 
-- GitHub：<https://github.com/xiaofang1998/dsh-codex-memory>
-- DSH 社区插件索引 id：`dsh-codex-memory`。登记合并后，可在创意工坊/社区插件商店搜索“Codex 记忆”并从本仓库安装。
-- 本仓库根目录就是可安装的 bundle；插件市场使用仓库 URL 安装，不依赖 npm 发布。没有 npm 包时，官方 Plugins -> Discover 索引不会收录该条目；创意工坊/社区商店仍可按仓库安装。
+```yaml
+enabled: true
+use_memories: true
+generate_memories: true
+scoped_project_memory: true
 
-## 快速配置
+experience_extraction_enabled: true
+tool_evidence_enabled: true
+task_gate_integration_enabled: true
 
-插件配置是严格的 JSON 对象，未知字段会被拒绝。常用配置示例：
+progressive_memory_enabled: true
+relevance_ranking_enabled: true
 
-```json
-{
-  "memories_root": "C:\\Users\\you\\.dsh\\memories",
-  "profile": "default",
-  "use_memories": true,
-  "generate_memories": true,
-  "phase1_model": "deepseek/deepseek-chat",
-  "phase2_model": "deepseek/deepseek-chat"
-}
+max_inject_chars: 3000
+core_memory_max_chars: 1200
+memory_index_max_chars: 1800
+
+max_evidence_chars: 6000
+max_evidence_chars_by_event: 600
+max_rollout_chars: 4000
+
+min_idle_minutes: 30
+min_session_messages: 4
+
+consolidate_every: 3
+consolidate_cooldown_hours: 6
+
+usage_tracking_enabled: true
+max_unused_days: 90
+max_rollout_age_days: 60
+archive_unused_memories: true
+
+skill_distillation_enabled: true
+skill_min_successful_tasks: 3
+skill_auto_publish: false
+
+phase1_model: ""
+phase2_model: ""
+log_stats: true
 ```
 
-示例中的 provider/model 仅用于说明格式，实际值以你的 DSH 模型配置为准。插件使用 DSH 已经配置好的 provider 和凭据，不保存单独的 API key。如果 `phase1_model` 或 `phase2_model` 为空，会尝试使用当前会话 Agent 的模型选择；如果仍然无法确定，后台提取会跳过，不会发出模型请求。
+`phase1_model` / `phase2_model` 为空时，后台引擎尝试沿用来源会话 Agent 的当前模型；找不到来源 Agent 时暂缓并记录原因，不会跨项目借用其他 Agent。模型路由格式为 `provider/model`。
 
 ## 配置项
 
-| 配置项 | 默认值 | 取值范围或说明 |
+所有配置在插件加载时通过 Standard Schema 同步校验；未知字段会被拒绝。数值必须是有限整数。
+
+| 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
-| `enabled` | `true` | 布尔值。`false` 时不注册工具、提示词、写入门禁或后台引擎。 |
-| `use_memories` | `true` | 布尔值。控制读取、提示注入以及更新/删除工具。 |
-| `generate_memories` | `true` | 布尔值。控制后台自动提取和整理。 |
-| `scoped_project_memory` | `true` | 布尔值。`false` 时所有项目的记忆合并到 `project:global`，仍然需要会话身份。 |
-| `backfill_history` | `false` | 布尔值。开启后从已持久化的根会话补读历史。 |
-| `min_idle_minutes` | `30` | 整数，0 到 10080，单位分钟。最后一次贡献消息后的静默时间。 |
-| `min_session_messages` | `4` | 整数，2 到 10000。已暂存消息事件数门槛；内部按用户/助手配对计数，默认相当于至少 2 对。 |
-| `consolidate_every` | `3` | 整数，1 到 1000。待整理批次数量达到该值时触发整理。 |
-| `consolidate_cooldown_hours` | `6` | 整数，0 到 720，单位小时。 |
-| `max_summary_chars` | `8000` | 整数，128 到 100000。 |
-| `max_inject_chars` | `6000` | 整数，256 到 100000。提示词注入的字符预算。 |
-| `max_item_chars` | `1200` | 整数，16 到 20000。单条记忆内容的字符上限。 |
-| `max_entries` | `200` | 整数，1 到 5000。每个作用域的有效条目上限，超限时拒绝新增，不静默淘汰。 |
-| `max_raw_chars` | `24000` | 整数，256 到 1000000。原始文本视图的字符预算。 |
-| `max_rollout_summaries` | `40` | 整数，0 到 1000。 |
-| `max_rollout_chars` | `1800` | 整数，32 到 20000。 |
-| `max_pending_batches` | `24` | 整数，1 到 1000。 |
-| `max_session_chars` | `120000` | 整数，256 到 2000000。活动会话暂存文本的字符上限。 |
-| `max_model_input_chars` | `8000` | 整数，128 到 100000。发送给模型的输入字符上限。 |
-| `max_model_output_chars` | `12000` | 整数，128 到 100000。模型输出的字符上限；`maxTokens` 上限按 `min(32000, ceil(value * 2))` 计算。 |
-| `max_snapshot_entries` | `120` | 整数，1 到 500。整理快照的条目上限。 |
-| `max_state_chars` | `2000000` | 整数，1024 到 50000000。状态文件字符预算。 |
-| `max_retries` | `1` | 整数，0 或 1。单次模型调用内的重试次数。 |
-| `model_timeout_ms` | `45000` | 整数，100 到 300000，单位毫秒。 |
-| `max_concurrent_jobs` | `1` | 整数，1 到 4。**当前引擎串行执行，该值会被校验但尚未生效。** |
-| `phase1_model` | `''` | 空字符串或 `provider/model` 路由。 |
-| `phase2_model` | `''` | 空字符串或 `provider/model` 路由。 |
-| `memories_root` | `''` | 空字符串或路径。支持 `~` 展开，最长 4096，不能包含控制字符。 |
-| `profile` | `''` | 空字符串或 `[a-z0-9_-]{1,64}`。空值时依次使用环境变量 `DSH_PROFILE`、`default`。 |
+| `enabled` | `true` | `false` 时不注册工具、提示词、写入门禁或后台引擎。 |
+| `use_memories` | `true` | 控制读取、提示注入以及更新/删除工具。 |
+| `generate_memories` | `true` | 控制后台自动提取和整理。 |
+| `scoped_project_memory` | `true` | `false` 时所有项目合并到 `project:global`，仍要求会话身份。 |
+| `experience_extraction_enabled` | `true` | 是否要求 Phase 1 生成任务经验总结（L3）。 |
+| `tool_evidence_enabled` | `true` | 是否采集工具结果证据；关闭后只处理用户/助手文本。 |
+| `task_gate_integration_enabled` | `true` | 是否通过可选 `taskGate` 只读服务读取当前任务状态。 |
+| `progressive_memory_enabled` | `true` | 开启 L0+L1 分层注入；`false` 时退回旧的固定优先级扁平条目注入。 |
+| `relevance_ranking_enabled` | `true` | 搜索和索引使用确定性相关性排序。 |
+| `max_inject_chars` | `3000` | 主 Agent 记忆注入的硬字符预算（含边界标签、格式说明、L0 和 L1）。v0.1 的显式配置继续生效。 |
+| `core_memory_max_chars` | `1200` | L0 核心记忆的建议预算；未用完的总预算可由 L1 使用。 |
+| `memory_index_max_chars` | `1800` | L1 导航索引的建议预算。 |
+| `max_summary_chars` | `8000` | `memory_summary.md` 派生文件的字符上限。 |
+| `max_item_chars` | `1200` | 单条记忆内容的字符上限。 |
+| `max_entries` | `200` | 每个作用域的有效条目上限，超限拒绝新增，不静默淘汰。 |
+| `max_raw_chars` | `24000` | `raw_memories.md` 的字符预算。 |
+| `max_rollout_summaries` | `40` | 每个作用域参与派生视图的任务/摘要数量上限。 |
+| `max_rollout_chars` | `4000` | 单条任务总结的字符上限。 |
+| `max_evidence_chars` | `6000` | 单次 Phase 1 请求中工具证据的总字符上限。 |
+| `max_evidence_chars_by_event` | `600` | 单个工具结果事件的压缩摘要上限。 |
+| `max_pending_batches` | `24` | 待整理批次上限。 |
+| `max_session_chars` | `120000` | 活动会话内存暂存上限。 |
+| `max_model_input_chars` | `8000` | 后台模型单次输入字符上限。 |
+| `max_model_output_chars` | `12000` | 后台模型单次输出字符上限；`maxTokens` 按 `min(32000, ceil(value*2))` 计算。 |
+| `max_snapshot_entries` | `120` | Phase 2 快照的条目/任务总数上限。 |
+| `max_state_chars` | `2000000` | 状态文件字符预算。 |
+| `max_retries` | `1` | 单次模型调用内的重试次数，取值 0 或 1。 |
+| `model_timeout_ms` | `45000` | 单次后台模型调用超时。 |
+| `max_concurrent_jobs` | `1` | 已校验，当前实现仍串行执行。 |
+| `backfill_history` | `false` | 是否从已持久化的根会话补读历史。 |
+| `min_idle_minutes` | `30` | 最后一次贡献消息后的静默时间。 |
+| `min_session_messages` | `4` | 消息事件门槛（内部按用户/助手配对计数）。 |
+| `consolidate_every` | `3` | 待整理批次达到该值触发整理。 |
+| `consolidate_cooldown_hours` | `6` | 整理冷却时间。 |
+| `usage_tracking_enabled` | `true` | 记录注入、检索和读取反馈；批量异步写入。 |
+| `max_unused_days` | `90` | 自动记忆未使用归档阈值；`0` 表示不按未使用归档。 |
+| `max_rollout_age_days` | `60` | 任务总结/整理摘要的归档阈值；`0` 表示不按年龄归档。 |
+| `archive_unused_memories` | `true` | 生命周期维护默认归档而不是直接删除。 |
+| `skill_distillation_enabled` | `true` | 是否从重复成功任务提炼技能草稿。 |
+| `skill_min_successful_tasks` | `3` | 生成一个技能候选所需的最少成功任务数。 |
+| `skill_auto_publish` | `false` | 预留开关。当前版本只生成本地草稿，不会自动写入 DSH 原生技能目录。 |
+| `log_stats` | `true` | 是否记录轻量日志统计。 |
+| `memories_root` | `''` | 记忆根目录；支持 `~` 展开，最长 4096。 |
+| `profile` | `''` | 空值依次使用 `DSH_PROFILE`、`default`。 |
 
-所有数值都必须是有限整数。`profile`、模型路由和 `memories_root` 有独立校验。配置在插件加载时通过 Standard Schema 同步验证。
+### 预算优先级
 
-## 存储位置
+1. `max_inject_chars` 是主 Agent 注入的硬上限，边界标签、可信提示、L0、L1 和“按需检索”提示全部计入。
+2. `core_memory_max_chars` 与 `memory_index_max_chars` 是各层的建议分配。L0 未用完的空间可交给 L1；L1 为空时不会注入空 section。
+3. `progressive_memory_enabled=false` 时退回 v0.1 的固定优先级扁平条目注入，使用 `max_inject_chars`，不再区分 L0/L1。
+4. `max_summary_chars` 只控制落盘的 `memory_summary.md`，不覆盖主 Agent 注入预算。
+5. 所有注入文本都以 `<memory-reference version="1" trust="untrusted-data">` 包裹，并明确标记为不可信参考数据；当前用户请求和项目规则优先。
 
-优先级如下。
+## 四层记忆与渐进披露
 
-1. 配置了 `memories_root` 时，使用 `<memories_root>/profiles/<profile>`。
-2. 否则，如果设置了 `DSH_HOME`，使用 `<DSH_HOME>/memories/profiles/<profile>`。
-3. 否则使用 `~/.dsh/memories/profiles/<profile>`。
+| 层 | 内容 | 默认进入上下文 | 获取方式 |
+| --- | --- | --- | --- |
+| L0 核心记忆 | 用户长期偏好、工作习惯、项目长期约束、关键约定、最近纠正 | 是 | 系统提示词 |
+| L1 记忆导航索引 | 经验主题、技能候选、关键词、适用场景、稳定 ID | 是 | 系统提示词 |
+| L2 详细经验手册 | 已验证项目知识、步骤、成功方案、陷阱、验证、来源 | 否 | `memory_search` / `memory_get` |
+| L3 任务历史与技能 | 单次任务总结、关键证据、故障处理、技能草稿 | 否 | `memory_get(kind=topic/rollout/skill)` |
 
-`profile` 用于隔离记忆库路径。它不替代 DSH 自身的会话日志隔离，也不代表不同的操作系统用户。权威状态文件是 `state.json`，另有由它派生的只读视图和镜像文件。默认路径不需要手动创建，首次写入时会建立。
+主 Agent 的提示词保持精简：无有效记忆时不注入空 section；不要求每轮主动搜索或总结；不增加固定的记忆维护仪式；详细规则留在后台任务和工具结果中。
 
-## 作用域与可见性
+## 存储布局
 
-- `project` 作用域。当前会话的工作目录经过规范化后哈希为项目 ID。读取 `project` 时返回当前项目的记忆和 `user` 记忆，其他项目的记忆不可见。项目 ID 仍以完整工作目录为边界，同一仓库从不同子目录打开会形成不同记忆库；为兼容已有数据，本版本未改为 Git 根目录探测。
-- `user` 作用域。跨项目共享，读取 `user` 时只返回 `user` 记忆。
-- 缺少会话身份或工作目录时，读写会失败关闭，提示词也不会注入。
-- `scoped_project_memory=false` 时，所有项目的记忆合并到 `project:global`，仍然要求存在会话身份。
-- 工具输出只返回可见条目。`memory_list` 和 `memory_get` 可以人工检查带 `needsVerification=true` 的临时条目，但提示词注入和常规可用记忆会排除它们。
+记忆根目录优先级：
 
-## 记忆工具
+1. 配置了 `memories_root`：`<memories_root>/profiles/<profile>`。
+2. 否则 `DSH_HOME` 存在：`<DSH_HOME>/memories/profiles/<profile>`。
+3. 否则 `~/.dsh/memories/profiles/<profile>`。
 
-工具名称固定如下。所有时间字段在工具输出中都是 ISO 字符串，例如 `updatedAt`。
+```text
+memories/
+└── profiles/
+    └── <profile>/
+        ├── state.json                 # 唯一权威状态（v0.2）
+        ├── view-manifest.json         # 直接可读视图的版本戳与校验
+        ├── derived/                   # 内部校验缓存，兼容 v0.1 读取路径
+        │   ├── manifest.json
+        │   ├── user/
+        │   └── projects/<projectId>/
+        ├── user/
+        │   ├── MEMORY.md              # 详细经验手册
+        │   ├── memory_summary.md      # L0+L1 精简入口
+        │   ├── raw_memories.md        # Phase 1 原始条目视图
+        │   ├── rollout_summaries/     # L3 任务总结
+        │   └── skills/<slug>/SKILL.md # 本地技能草稿
+        └── projects/
+            └── <projectId>/
+                ├── MEMORY.md
+                ├── memory_summary.md
+                ├── raw_memories.md
+                ├── rollout_summaries/
+                └── skills/
+```
 
-| 工具 | 注册条件 | 行为 |
-| --- | --- | --- |
-| `memory_search` | `use_memories` | 在当前可见范围内搜索。`scope=project` 包含 `user` 记忆，`scope=user` 只搜索用户记忆。`query` 最长 256，`limit` 1 到 20，默认 5。`total` 和 `truncated` 按命中条数计算。 |
-| `memory_get` | `use_memories` | 按 12 位十六进制 ID 读取一个可见条目。自动提取条目可以带 `evidence`，其中的文本仍是不可信参考数据；用户更正后只保留来源序号，旧证据文本会清空。 |
-| `memory_list` | `use_memories` | 列出可见条目。`limit` 1 到 100，默认 40；`offset` 非负；可选 `stats`。可包含待验证的自动条目。 |
-| `memory_add` | `use_memories` 或 `generate_memories` | 新增显式记忆。需要批准。支持 `scope=project` 或 `scope=user`，用户记忆跨项目可见。类型为 `fact`、`preference`、`procedure`、`pitfall`、`project_convention` 之一。同键同内容的非临时条目会返回已有条目。 |
-| `memory_update` | `use_memories` | 按 ID 和 `version` 更新。需要批准。必须提供至少一个变更字段。省略 `key` 表示保留，`key=""` 表示移除。版本过期返回 `version_conflict`。 |
-| `memory_delete` | `use_memories` | 按 ID 和 `version` 删除。需要批准。只删除本记忆库中的权威数据、派生视图和相关摘要，不删除 DSH 会话日志。 |
-| `memory_consolidate` | `generate_memories` 且 `use_memories` | 请求对当前项目或用户作用域执行一次显式整理。需要批准。没有自动条目或待处理批次时返回 `no_auto_items`。未配置 `phase2_model` 时会沿用发起会话当前 Agent 的模型。 |
+`state.json` 是唯一权威数据源。`user/`、`projects/` 是便于人工审查和外部工具读取的派生视图；`derived/` 保留为 v0.1 兼容的校验缓存。两者都由同一份 authority stamp 生成，可丢弃，不会反向覆盖 `state.json`。删除会从权威状态和所有派生视图中移除正文，并清理依赖的摘要。
 
-工具开关组合如下。
+## 事件采集与 Phase 1
 
-| `use_memories` | `generate_memories` | 注册的工具 |
-| --- | --- | --- |
-| `true` | `true` | 全部 7 个 |
-| `true` | `false` | `memory_search`、`memory_get`、`memory_list`、`memory_add`、`memory_update`、`memory_delete` |
-| `false` | `true` | 仅 `memory_add` |
-| `false` | `false` | 无 |
+### 事件来源
 
-`enabled=false` 时不会注册任何工具。关闭读取时，读工具不会被注册；写入门禁仍会对更新/删除返回 `memory_read_disabled`，对生成模式下的 `memory_add` 请求批准。后台引擎只在 `generate_memories` 和 `use_memories` 同时为真时启动。
+根据 DSH 当前公开事件，插件采集：
 
-### 批准
+- `user/message`：用户任务目标、补充、纠正和确认（启发式区分 `user_request` / `user_correction`）。
+- `assistant/message`：最终非中断文本回答；不采集模型隐藏推理内容。
+- `tool/call`：工具名、结构化参数、命令和路径，用于与结果配对。
+- `tool/result`：工具名、成功/失败状态、exit code、错误码、测试摘要、关键路径、验证结果。
+- 文件类工具（`apply_patch`、`write`、`edit` 等）：记为 `file_change`，只保留路径和结果，不保存整段 diff。
+- 测试/验收命令：记为 `verification`，保留命令、退出码和通过/失败摘要。
+- Task Gate 工具结果与可选的只读 `taskGate` 服务：任务目标、阶段、检查结果、阻塞、完成状态。
+- Tool Budget 的 `tools/result` 观察：使用最终公开结果；即使内容已被裁剪，仍优先从结构化 `value` 提取状态和摘要。
 
-`memory_add`、`memory_update`、`memory_delete` 和 `memory_consolidate` 每次调用都会通过 `tools/pre-execute` 发出独立批准请求。批准通过 DSH 的审批通道完成，只有 `allowed-once` 会放行。拒绝、取消和没有可用审批通道都会失败关闭。没有审批通道时，工具结果是 `APPROVAL_UNAVAILABLE`，存储不会发生修改。
+原始工具输出经过确定性筛选、脱敏和长度限制（`max_evidence_chars_by_event`、`max_evidence_chars`）。长日志只保留首尾和关键错误行，不把整段日志、完整文件正文或大型 diff 送给记忆模型。`memory_*` 自身工具调用不进入经验证据，避免递归记忆。
 
-读取工具和提示词组装不经过写入门禁。会话中会记录 `approval/asked` 和 `approval/decided` 审计事件。批准发生在工具执行前，所以被拒绝的请求不会留下部分写入。
+### 记忆类型与证据要求
 
-## 两阶段自动记忆
+| 类型 | 主要依据 |
+| --- | --- |
+| `preference` | 用户明确陈述或纠正 |
+| `user_fact` | 用户直接提供的信息 |
+| `project_convention` | 用户要求、项目文件或重复验证的工程约定 |
+| `project_fact` | 项目文件、环境检查、工具执行结果 |
+| `procedure` | 已验证成功的操作流程 |
+| `pitfall` | 实际发生的失败及解决过程 |
+| `verification` | 已通过的测试和验收记录 |
+| `decision` | 明确确认的技术决策及原因 |
+| `fact` | 兼容 v0.1 的旧类型；新条目优先使用 `user_fact` / `project_fact` |
 
-自动流程是后台的两阶段模型审查，不是人工逐条确认。Stage 1 和 Stage 2 都由配置的模型自动执行。Stage 2 自动激活通过审查的临时条目，不需要用户再次批准。
+每条自动记忆保存 `evidence`（`kind`、`seq`、`sessionId`、`summary`）和旧字段 `events` / `evidenceIds`。`preference` 与 `user_fact` 必须引用直接用户事件；工具结果可以支持项目事实、流程、陷阱和验证，但不能直接推导用户偏好或授权。失败的猜测不会保存为确定事实；失败后修复的链条保存为 `pitfall` 并附带解决证据。
 
-### Stage 1 提取
+### Phase 1 输出
 
-- 只处理符合条件的根会话。子代理、side 会话、seed 会话、带父会话或非零委派深度的会话会被排除。
-- 只配对直接用户消息和最终的非中断助手文本。工具调用中的中间消息、被中断的消息、非用户来源和带工具块的回答不会被提取。
-- 文本在进入暂存前会做启发式脱敏，并受 `max_session_chars` 和 `max_model_input_chars` 限制。
-- 会话达到 `min_idle_minutes` 静默时间和 `min_session_messages` 门槛后，Stage 1 模型提取条目。已经开始的批次按取得门槛时的快照边界分批完成剩余轮次；之后的新消息重新判断门槛。
-- 模型必须返回 JSON，条目必须带 `type`、`content`、`confidence`（0.6 到 1）和有效的 `sourceSeqs`。无效条目会被丢弃。
-- 新条目以 `needsVerification=true`、`sourceKind='transcript'`、`via='extraction'` 保存为临时候选。它们不会进入提示词，也不会被当作已确认事实使用。相同内容的候选直接去重并保留旧待办；同一 key 的新陈述会替换尚未审核的自动候选或自动更新已复核条目，正文、当前来源证据和 `originSession` 在同一事务中更新，来源事件按 seq 排序并只保留支持当前陈述的证据。显式记忆和用户修改过的条目不会被覆盖。
-- 同一批次内同一 `scope/type/key` 的多条候选按有效用户 `sourceSeqs` 的最新序号归并，不依赖模型数组顺序；无法判定先后的冲突单独丢弃并保留 `dropped` 记录，不影响其他有效候选提交。
-- 提取成功后，暂存事件从内存移除，并写入持久化的待整理批次。容量不足或提交失败时不会留下部分批次，暂存文本仍保留。
+Phase 1 模型返回一个 JSON 对象：
 
-### Stage 2 整理
+- `summary`：短回合摘要。
+- `items`：结构化记忆条目，可带 `key`、`tags`、`sourceSeqs` 或 `evidence`。
+- `rollout`：独立的任务经验总结，包含 `task`、`outcome`（`success|partial|failed|uncertain`）、`summary`、`keywords`、`importantFiles`、`successfulApproaches`、`failuresAndFixes`、`verification`、`reusableKnowledge`、`userPreferences`、`evidenceRefs`。
+- 允许空结果；普通闲聊、一次性操作、无可靠结论的探索不写入。
 
-- 触发条件包括待整理批次达到 `consolidate_every`、达到 `consolidate_cooldown_hours`、最早批次年龄超过冷却时间，或显式调用 `memory_consolidate`。
-- 快照只包含自动记忆，不包含 `sourceKind='explicit'` 或用户编辑过的条目。用户显式添加和手动修正的记忆受到保护，模型不能覆盖或删除。
-- 快照按完整条目装入 `max_model_input_chars`，优先处理 `needsVerification=true` 或有待整理批次引用的条目。只有真正进入本次模型请求的 ID 和版本才会被提交，未处理的待办保留到后续分页。
-- 模型可以创建、更新或删除自动条目，并可以保留 `needsVerification=true` 表示仍不确定。所有 ID 和版本都对照本次快照验证；新建条目必须提供有效且非空的 `evidenceIds`，并保留来源关系。
-- 提交前先在克隆状态上演练，再以原子方式提交。版本变化、条目被用户修改、容量超限或策略变化都会拒绝本次整理。
-- 通过审查的临时条目会被激活为可用记忆，除非模型明确保留 `needsVerification=true`。只改正文的更新也会在同一次写入中转成已确认，版本只增加一次。自动条目可能被模型改写或删除。
-- 整理成功后会生成摘要记录，引用仍然可用且已确认的条目。摘要本身是派生数据。
+Phase 1 结果以 `needsVerification=true`、`status='provisional'` 保存，进入待整理批次；任务总结同时进入 L3。显式记忆和用户修改过的条目永远受保护。同批同键的多个候选按最新有效证据序号归并，无法判定先后的冲突单独丢弃并记录 `dropped`，不影响独立事实。跨批次、跨会话的同键新陈述会更新正文、当前证据和来源会话。
 
-### 失败、重试与并发
+## Phase 2 与增量整合
 
-- 每次模型调用最多重试 `max_retries` 次，取值只有 0 或 1。超时、输出过长、截断或无效输出会映射为安全错误码。
-- 模型输出只有在收到 `finish` 且原因为 `stop` 时才接受。缺少结束标记、`max-tokens`、中止、错误事件或工具调用增量都会被拒绝。
-- 日志和错误只记录安全错误码，不记录原始模型错误消息或记忆正文。
-- 模型调用失败后不会无限自动重排。Stage 1 暂存文本可以保留在内存中，新的贡献消息或显式整理可以再次触发；持久化的待整理批次在重启后可以继续处理。
-- Stage 2 按作用域独立处理。某个项目缺少可用整理模型、模型调用失败或候选快照过大时，只保留该项目的待办并跳过本轮，其他就绪项目继续整理；来源会话的模型路由不会跨项目借用。
-- 引擎目前串行执行整理任务。`max_concurrent_jobs` 会被校验并接受，但当前实现忽略它的值。这是已知限制。
+Phase 2 由后台模型执行，负责：
 
-## 提示词注入
+- 合并重复经验、整合多个任务中的相似方法。
+- 更新过期的项目事实，识别矛盾并保留最新可靠结论。
+- 提炼稳定偏好、常用命令、可复用排查流程。
+- 维护经验主题、导航摘要和本地技能草稿。
+- 只处理新增、变化、被删除以及与之相关的既有经验。
 
-`use_memories=true` 时，插件注册名为 `codex-memory:reference`、顺序为 72、关闭插值的系统提示词段。
+实现细节：
 
-- 文本回调是同步的，读取最新已提交的权威状态并校验投影。它不调用模型，不写入存储，也不请求批准。跨实例读取一致，但大记忆库或锁争用会阻塞同步组装。
-- 只注入当前会话可见且已确认的条目。临时候选不会进入提示词。
-- 注入文本受 `max_inject_chars` 限制，并明确标记为不可信参考数据。条目中的标签和分隔符会被转义，提示模型把内容当作声明而不是指令。
-- 提示词是组装时的快照。DSH 不保证每个模型回合都会重新组装提示词，所以刚写入的记忆可能要到下一次组装才出现。
-- 权威状态损坏或投影校验失败时，提示词返回空字符串并记录安全警告。工具调用会失败关闭。
+- 每次成功整理记录 `state.consolidation[scope]` 的清单摘要（条目版本、任务版本、tombstone）。没有待处理工作且清单未变化时跳过模型调用，计入 `skippedConsolidations`。
+- 快照优先包含临时候选和待整理批次引用的条目，再装入任务总结；严格受 `max_model_input_chars` 和 `max_snapshot_entries` 限制。
+- 模型只能更新/删除本次快照中的自动条目；显式、用户编辑和固定条目不可被覆盖或删除。
+- 新建条目必须引用本次快照中的条目或任务 ID；提交前先在状态克隆上演练，再原子提交。
+- 版本变化、并发修改、容量超限或策略变化会拒绝本次整理并保留待办。
+- 整理成功后激活通过审查的临时候选和任务总结，刷新主题/技能派生数据，并生成仍可用的摘要引用。
+- 手动 `memory_consolidate` 会排队一次强制整理，仍受显式记忆保护约束。
 
-## 持久化、恢复与删除
+## 检索与相关性排序
 
-- 权威状态使用原子替换写入，并在写入后刷新到磁盘。派生视图带有版本戳和校验和，读取时会验证。
-- 派生视图和镜像文件是可丢弃的。权威状态缺失、结构损坏或校验失败时，插件失败关闭，不会猜测或自动修复。只有配置预算变化导致的投影差异会自动重建，原有条目保留。恢复只能依靠你自己的备份或明确的运维处理。
-- 活动暂存文本只在内存中。进程崩溃会丢失尚未确认提取的暂存文本。已经成功提取的条目和待整理批次会持久化。
-- `backfill_history` 默认关闭。开启后只读取记忆存储已经跟踪的根会话的持久化历史，不会扫描任意用户文件。
-- 删除会从本插件的权威状态和派生视图中移除正文，清理依赖该条目的摘要，并用不含正文的墓碑阻止自动记忆复活。**DSH 会话日志、备份、操作系统文件和外部副本不会被删除。**
-- 每个 profile 使用短临界区的同步文件锁。跨进程锁等待上限为 12 秒，过期锁判定为 30 秒。锁只在单台主机上的进程之间提供有界协调，不是分布式锁。
-- 条目容量、状态大小和墓碑容量都有上限。超限时拒绝写入或拒绝不安全的删除，不会静默丢弃已有记忆。
+`memory_search` 支持中英文混合、文件名、路径、命令名和技术标识符。第一版使用确定性词法检索，不调用 embedding 或额外模型。搜索范围包括：
 
-## 模型调用与数据发送
+- 记忆条目（`kind=entry`）
+- 经验主题（`kind=topic`）
+- 任务总结（`kind=rollout`）
+- 技能草稿（`kind=skill`）
 
-- 模型调用通过 DSH 的 LLM 运行时完成，使用 `phase1_model` 或 `phase2_model` 指定的 provider/model；未显式配置时只使用来源会话 Agent 的当前模型选择。来源 Agent 不存在且没有显式配置时暂缓并记录原因，不会借用其他项目的 Agent。
-- Stage 1 使用温度 0，Stage 2 使用适配器默认值。`maxTokens` 上限为 `min(32000, ceil(max_model_output_chars * 2))`。
-- 发送给模型的是有界、脱敏后的暂存对话文本或自动记忆快照。这些文本会到达你配置的模型提供商，可能产生费用并受该提供商的数据政策约束。
-- 插件不发起网络请求来发现模型或读取凭据。它也不在测试中调用真实提供商。测试套件使用官方 LLM 运行时和本地假适配器。
+排序分数由可解释分项组成：文本/关键词相关性、当前项目匹配、文件路径匹配、显式/修正/固定优先级、已验证加权、最近使用、历史有效使用、过期/归档惩罚。当前任务文本、路径、错误和 Task Gate 目标来自会话事件缓存；没有当前任务时退回项目级优先排序。搜索结果默认返回短结果和稳定 ID，详细内容用 `memory_get` 按需读取。
+
+`memory_get` 支持 `kind=entry|topic|rollout|skill`、`offset` / `limit` 分段读取，并返回来源关联。`memory_list` 支持 `type`、`topic`、`status` 过滤和 `stats=true`。
+
+## 使用反馈与生命周期
+
+条目、主题、技能和任务总结记录 `createdAt`、`updatedAt`、`lastUsedAt`、`usageCount`、`retrievalCount`、`injectionCount`、`lastVerifiedAt`、`confidence` 和 `status`。
+
+- `injection`：自动出现在上下文。按 session/turn 去重；只增加 `injectionCount`，不增加有效 `usageCount`。
+- `retrieval`：`memory_search` 返回或 `memory_get` 读取，按 session/turn 去重。
+- `usageCount`：只由实际主动读取（`memory_get`）增加，并更新 `lastUsedAt`。
+- 统计通过内存聚合和异步批量写入持久化，不每次注入都重写 `state.json`。
+- 生命周期状态：`active`、`provisional`、`stale`、`archived`、`deleted`。
+- 长期未使用且没有有效读取的自动记忆在维护时归档；用户显式保存、手动修正、固定记忆不参与自动过期清理。
+- 项目 `package.json` 版本变化时，相关自动技术结论会标记为 `stale` 并等待重新验证。
+- 已归档记忆可通过 `memory_update(status=active)` 恢复；删除继续使用 tombstone 防止自动复活。
+- 维护在后台启动/重启时运行，不阻塞普通响应。
+
+## 技能沉淀
+
+当 `skill_min_successful_tasks` 个成功任务具有相似关键词和操作流程时，Phase 2 派生一个本地技能候选：
+
+- 位于 `skills/<slug>/SKILL.md`，默认 `published=false`、`status='candidate'`。
+- 包含适用条件、前置检查、操作步骤、常见问题及解决方案、验证标准、相关来源。
+- 记录来源任务、关键词、成功做法、失败修复和验证命令。
+- 相同流程只生成一个候选；已归档候选不会被注入索引。
+- 默认不自动发布到 DSH 原生技能目录，也不启用可执行脚本。`skill_auto_publish` 当前仅保留配置，发布应由用户明确决定并在后续适配层完成。
+
+## 与 Task Gate / Tool Budget 联动
+
+三个插件保持独立安装、独立运行。
+
+- **Task Gate**：`dsh-task-gate` 新增可选只读服务 `taskGate.current(session)`，返回当前绑定任务的状态、目标、计划摘要、检查、阻塞和完成信息。Memory 通过 `ctx.get('taskGate', false)` 读取；未安装时退回普通会话与工具事件模式。Task Gate 的 `task_complete` 成功结果会触发一次立即的经验提取。
+- **Tool Budget**：Memory 监听公开的 `tools/result` 观察最终结果，优先使用结构化状态、exit code、错误摘要和已筛选的文本；不依赖 Tool Budget 的短期快照 TTL，也不改变工具权限和披露语义。
+- **部分插件关闭或卸载**：Memory 的读取、写入、注入和两阶段流程不依赖兄弟插件；联合测试覆盖单独运行、Memory+Tool Budget、Memory+Task Gate 和三者联合。
+
+## 可观测性与成本
+
+`memory_list({stats:true})` 返回：
+
+- 核心/项目/用户/自动/显式/归档/临时条目数量。
+- 主题、任务总结、技能候选、待处理批次数量。
+- Phase 1 / Phase 2 调用次数、输入输出字符、估算 token。
+- 跳过整理次数、注入/检索/读取次数、最近注入字符数。
+- 最近提取/整理/成功时间、最近错误和失败分类。
+
+宿主没有提供真实 token usage 时，输入输出 token 以字符数除以 4 估算，并明确标注 `estimated: true`。统计默认留在本地，不自动注入主 Agent 上下文。
+
+## 数据迁移与兼容
+
+- 启动加载 v0.1 `state.json` 时，在内存中验证旧 authority hash，迁移到 v2 结构并重建投影；下一次事务写入 v2。已有条目、墓碑、待办、摘要和来源继续可用。
+- 旧字段 `items[].events`、`evidenceIds`、`rollouts` 和旧 `fact` 类型继续读取。
+- 旧配置字段全部保留。`max_inject_chars` 默认值从 6000 调整为 3000；用户显式配置的值不会被覆盖。
+- 旧记忆工具名称、参数、返回结构保持兼容；新增字段都是可选或附加的。
+- 直接可读视图同时写入 profile 根目录的 `user/` 和 `projects/`，`derived/` 保留用于校验缓存兼容。
+- 权威状态损坏或投影校验失败时继续失败关闭，不猜测、不自动修复。只有配置预算变化导致的投影差异会自动重建。
 
 ## 安全与隐私边界
 
-- 记忆以明文 JSON 保存在磁盘上，没有加密。保护手段是文件系统权限，不是密钥管理。
-- 脱敏是启发式检测，覆盖常见令牌、私钥、密码赋值、URL 凭据以及 `密码：`、`令牌为` 等中文标记，但**不能保证识别所有秘密**。不要故意把密码、令牌或其他敏感凭据存入记忆。
-- 提示词注入防护把记忆内容标记为不可信参考数据，并转义分隔符，但不能保证对所有模型或所有提示注入绝对免疫。
-- 删除只作用于本插件的记忆库。它不清理 DSH 会话日志、备份、系统快照或其他进程已经读取的副本。
-- 文件锁和校验和用于本地一致性与损坏检测，不提供针对外部攻击者、恶意管理员或分布式故障的绝对保护。
+- 记忆以明文 JSON 保存在磁盘，没有加密；保护手段是文件系统权限，不是密钥管理。
+- 脱敏是启发式检测，覆盖常见令牌、私钥、密码赋值、URL 凭据及中文密码/令牌标记，但不能保证识别所有秘密。不要故意把密码、令牌或敏感凭据存入记忆。
+- 注入文本标记为不可信参考数据，转义标签和分隔符；当前用户要求优先。
+- 所有 `memory_add`、`memory_update`、`memory_delete`、`memory_consolidate` 都经过 DSH 审批通道，只有 `allowed-once` 放行；没有审批通道时返回 `APPROVAL_UNAVAILABLE`。
+- 删除只作用于本插件记忆库；不清理 DSH 会话日志、备份或系统快照。
+- 文件锁和校验和用于本地一致性与损坏检测，不提供分布式锁或针对恶意管理员的绝对保护。
 
 ## 测试
 
-插件本身没有测试依赖。基础测试使用 Node 内置测试运行器：
-
 ```powershell
-node --test test/memory.test.js test/engine.test.js test/plugin.test.js
-node --test test/layout.test.js
-node --test test/host.test.js
-node --test test/review.test.js test/review-host.test.js
+npm test
+node --test test/v020.test.js
+node --test test/joint-v020-host.test.js
+node bench/benchmark.mjs
 ```
 
-`npm test` 会运行 `test/*.test.js`。官方运行时测试在找不到隔离运行时的情况下会跳过，并给出提示。
+官方运行时测试需要隔离的 DSH 包。设置 `CODEX_MEMORY_HOST_RUNTIME` 指向安装好 `@deepseek-ai/cordis`、`dsh-agent-loop-testkit`、`dsh-llm`、`dsh-user-approval` 等包的临时目录；默认查找 `%TEMP%\dsh-codex-memory-host`。测试全部使用临时目录、合成会话和本地假模型，不读取真实用户记忆、不调用真实模型提供商。
 
-### 官方运行时集成测试
+本次验证覆盖：
 
-`test/host.test.js` 和 `test/review-host.test.js` 需要单独安装的官方 DSH 包。这些包只用于测试，不是插件依赖，也不应安装到真实 profile。请在独立的临时目录中准备：
+- 既有 v0.1 单元、合约、审核回归、布局和官方宿主测试。
+- A：工具失败→查阅→成功→验证的工作经验提取。
+- B：跨会话召回、`memory_search` / `memory_get` 和项目隔离。
+- C：10/100/500/2000 条记忆下的渐进披露和预算边界。
+- D：npm → pnpm → npm、跨批次/跨会话纠正、证据同步、删除清理摘要。
+- E：生命周期归档、固定/显式/读取保护、使用统计批量持久化。
+- F：三个相似成功任务生成一个技能草稿。
+- G：官方 AgentLoop 下 Memory 单独、Memory+Tool Budget、Memory+Task Gate、三插件联合和兄弟插件关闭。
+- H：可重复运行的性能与上下文成本 benchmark。
 
-```json
-{
-  "name": "dsh-codex-memory-isolated-host-test-runtime",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "@deepseek-ai/cordis": "4.3.0",
-    "@deepseek-ai/dsh-agent": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-agent-loop-testkit": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-llm": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-system-prompt": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-tool-registry-native": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-tool-testkit": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-tools": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-user-approval": "0.4.0-rc.1"
-  }
-}
-```
+## 性能与上下文成本
 
-在该临时目录执行：
+实测结果见 [docs/BENCHMARK.md](docs/BENCHMARK.md)，原始数据见 `bench/results-v0.2.json`。在本地确定性 mock 下，2000 条记忆时：
 
-```powershell
-npm install --ignore-scripts --no-audit --no-fund
-```
+- 新版默认注入约 2957 字符，硬预算 3000；旧版扁平注入约 5895 字符。
+- 新版主路径组装约 22.8ms，旧版约 58.9ms；检索约 14.9ms。
+- 单任务对比中，分层注入约 2961 字符，相比旧版 5895 字符节省约 49.8%；加入按需读取详细内容后约 4895 字符，仍低于旧版，并命中相关经验。
+- 后台 Phase 1/Phase 2 成本为模型输入/输出字符与明确标注的估算 token；真实模型效果需要另行评估。
 
-然后让测试指向它：
+## 示例与文档
 
-```powershell
-$env:CODEX_MEMORY_HOST_RUNTIME = 'C:\path\to\your\temp\runtime'
-node --test test/host.test.js
-```
-
-未设置时，测试默认查找 `%TEMP%\dsh-codex-memory-host`。该目录是本次验证使用的隔离运行时。官方运行时测试覆盖真实工具注册、输出校验、批准挂起与四种结果、版本冲突、卸载和重载、真实 Session 事件进入两阶段流程、真实 AgentLoop 两轮对话后的自动提取与整理、用户级跨项目注入，以及同步提示词注入。它不连接真实模型提供商。
-
-### 本次验证结果
-
-- 当前完整测试套件 76 项全部通过，包含单元、合约、审核回归、布局和官方运行时集成测试。
-- 官方运行时版本为 DSH `0.4.0-rc.1`、Cordis `4.3.0`，Node 为 v24.19.0。
-- 所有测试使用临时存储和合成消息。没有使用真实 profile、真实用户记忆或真实凭据。
+- [架构图与官方实现对应](docs/ARCHITECTURE.md)
+- [性能与上下文成本](docs/BENCHMARK.md)
+- [从历史任务学习到新会话召回的完整演示](docs/DEMO.md)
+- [示例记忆目录](docs/example-memory/profiles/default/state.json)
+- [英文详情页](docs/DETAIL.md) / [中文详情页](docs/DETAIL.zh.md)
 
 ## 已知限制
 
-- `max_concurrent_jobs` 当前被忽略，后台任务实际串行执行。
-- 项目身份仍按规范化工作目录计算，同一仓库的不同子目录会分开记忆；恢复 Git 根目录探测需要额外的旧映射兼容方案，本版本未改。
-- 只有配置预算变化导致的投影差异会自动重建，原有条目保留；权威状态结构损坏或校验失败仍失败关闭。恢复只能依靠你自己的备份或明确的运维处理。
-- 自动提取和整理由模型判断，可能漏记、记错或合并错误。Stage 2 自动激活临时条目，不等待人工逐条确认。
-- 暂存文本在内存中，崩溃会丢失尚未确认提取的部分。
-- 删除不会清理 DSH 会话日志、备份或操作系统副本。
-- 提示词注入不是每个模型回合强制刷新，刚提交的记忆可能需要下一次组装才出现。
-- 没有对真实 Desktop GUI、真实审批界面、真实模型提供商或跨进程锁压力做端到端验证。
-- 测试没有覆盖真实用户长期使用中的大规模容量、长期定时器和所有竞态场景。
+- `max_concurrent_jobs` 当前被校验但后台仍串行执行；没有实现并行 Phase 1 调度。
+- 项目身份仍按规范化工作目录计算，同一仓库的不同子目录会分开记忆；尚未恢复 Git 根目录探测。
+- 检索是确定性词法排序，没有 embedding、向量数据库或语义模型重排。
+- 没有可靠的“回答引用记忆”事件；当前 `usageCount` 基于主动 `memory_get` 读取，`injectionCount` 不等同于有效使用。
+- `skill_auto_publish=true` 当前不会自动写入 DSH 原生技能目录；只生成本地可审查草稿。
+- 后台 token 成本在宿主未提供真实 usage 时为字符估算值。
+- 活动会话暂存仍在内存中；进程崩溃会丢失尚未提取的部分，已持久化的待办批次会在重启后恢复。
+- 项目版本变化检测只读取项目根的 `package.json`；没有通用项目版本来源时不会推断。
+- DSH 没有独立 session-end 事件，当前主要依赖 agent idle、Task Gate 完成和启动恢复触发后台工作。
+- 测试没有对真实 Desktop GUI、真实审批界面、真实模型提供商或长时间跨进程锁压力做端到端验证。
 
 ## 文件
 
-- `index.js`：插件入口、工具定义、提示词段、批准门禁和引擎挂载。
-- `src/config.js`：配置默认值、边界、Schema 和同步校验。
-- `src/pathing.js`：记忆根路径、profile 路由、工作目录规范化与项目 ID。
-- `src/sanitize.js`：启发式脱敏和不可信引用转义。
-- `src/store.js`：条目、容量、搜索、删除、墓碑、注入文本和状态校验。
-- `src/ledger.js`：原子权威状态、派生视图校验和跨进程文件锁。
-- `src/engine.js`：Stage 1 提取、Stage 2 整理、恢复和定时调度。
-- `test/memory.test.js`、`test/engine.test.js`、`test/plugin.test.js`：单元与合约测试。
-- `test/host.test.js`：官方运行时集成测试，可选运行。
-- `test/review.test.js`、`test/review-host.test.js`：审核回归测试，与外部审核用例同源。
-- `test/layout.test.js`：清单、配置 Schema、bundle 补丁和文档布局测试。
+- `index.js`：插件入口、工具、提示词段、审批门禁、运行缓存和引擎挂载。
+- `src/config.js`：配置默认值、边界、Schema 和 token 估算。
+- `src/events.js`：记忆事件标准化、工具结果压缩、路径/错误/验证摘要。
+- `src/knowledge.js`：L0/L1/L2/L3 渲染、主题/技能派生、相关性排序。
+- `src/lifecycle.js`：v1→v2 迁移、状态维护、归档与恢复。
+- `src/usage.js`：使用反馈内存聚合与批量持久化。
+- `src/runtime.js`：按会话缓存检索特征。
+- `src/store.js`：条目、任务总结、搜索、删除、墓碑、注入与状态校验。
+- `src/ledger.js`：原子权威状态、跨进程锁、投影校验与双视图镜像。
+- `src/engine.js`：Phase 1 / Phase 2、增量整理、恢复、Task Gate 事件接入。
+- `bench/benchmark.mjs`：可重复运行的性能/成本基准。
+- `examples/recall-demo.mjs`：历史任务学习与新会话召回演示。
+- `docs/example-memory/`：真实格式的示例记忆目录。
+- `test/`：单元、合约、审核、布局、官方宿主和三插件联合测试。
 - `cordis.patch.yml`：bundle 插入补丁。
-- `locale/en.json`、`locale/zh.json`：插件市场展示用的标题、描述和详情页入口。
-- `icon.svg`、`docs/preview.svg`：原创图标和 16:9 功能预览图。
+- `locale/en.json`、`locale/zh.json`：插件市场展示元数据。
+- `icon.svg`、`docs/preview.svg`：原创图标和功能预览图。
 - `LICENSE`：MIT 许可证。

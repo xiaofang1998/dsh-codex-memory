@@ -5,12 +5,13 @@ import crypto from 'node:crypto'
 import { clip, codePoints } from './config.js'
 import { MemoryError, checkState, newState, renderViews } from './store.js'
 import { sha } from './pathing.js'
+import { migrateState, STATE_VERSION } from './lifecycle.js'
 
 const STAMP = 'memory-derivation-stamp'
 const LOCK_WAIT_MS = 12000
 const LOCK_TTL_MS = 30000
 const sleepSync = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-const PROJECTION_CONFIG_KEYS = ['max_summary_chars', 'max_raw_chars', 'max_item_chars', 'max_rollout_summaries', 'max_rollout_chars']
+const PROJECTION_CONFIG_KEYS = ['max_summary_chars', 'max_raw_chars', 'max_item_chars', 'max_rollout_summaries', 'max_rollout_chars', 'max_inject_chars', 'core_memory_max_chars', 'memory_index_max_chars', 'progressive_memory_enabled', 'relevance_ranking_enabled', 'skill_distillation_enabled', 'skill_min_successful_tasks']
 
 function projectionFilesSame(a, b) {
   const keys = Object.keys(a).sort()
@@ -37,7 +38,7 @@ export function verifyProjectionIntegrity(state) {
   if (expected.hash !== p.stamp.hash || state.projectionHash !== expected.hash) throw new Error('stale_projection')
   if (p.configHash !== undefined && typeof p.configHash !== 'string') throw new Error('stale_projection')
   if (typeof p.files['user/MEMORY.md'] !== 'string') throw new Error('stale_projection')
-  if (Object.entries(p.files).some(([rel, text]) => typeof text !== 'string' || !/^(?:user|projects\/(?:[a-f0-9]{24}|global))\/(?:MEMORY\.md|raw_memories\.md|memory_summary\.md|rollout_summaries\/session-[a-f0-9]{24}\.md)$/.test(rel))) throw new Error('stale_projection')
+  if (Object.entries(p.files).some(([rel, text]) => typeof text !== 'string' || !/^(?:user|projects\/(?:[a-f0-9]{24}|global))\/(?:MEMORY\.md|raw_memories\.md|memory_summary\.md|rollout_summaries\/(?:session|task)-[a-f0-9]{24}\.md|skills\/[a-z0-9][a-z0-9-]{0,63}\/SKILL\.md)$/.test(rel))) throw new Error('stale_projection')
   return p
 }
 function verifyAuthority(state) {
@@ -100,7 +101,20 @@ export class Ledger {
     }
     let state
     try { state = JSON.parse(raw) } catch { throw new MemoryError('state_corrupt', 500) }
-    try { checkState(state, this.config); verifyAuthority(state); if (state.revision > 0 || state.projections) reconcileProjection(state, this.config) } catch (err) {
+    try {
+      if (!state || ![1, STATE_VERSION].includes(state.version)) throw new Error('invalid_state')
+      if (state.version < STATE_VERSION) {
+        // v0.1.x authority was hashed before these new derived fields existed.
+        verifyAuthority(state)
+        state = migrateState(state, this.now())
+        state.authorityHash = computeAuthorityHash(state)
+        rebuildProjection(state, this.config)
+      } else {
+        verifyAuthority(state)
+        if (state.revision > 0 || state.projections) reconcileProjection(state, this.config)
+      }
+      checkState(state, this.config)
+    } catch (err) {
       if (err instanceof MemoryError) throw err
       throw new MemoryError('state_corrupt', 500)
     }
@@ -187,24 +201,32 @@ export class Ledger {
   }
   // Human-readable mirrors are disposable. Only manifest.stamp == authority stamp is usable.
   mirror(p) {
-    fs.mkdirSync(this.derived, { recursive: true, mode: 0o700 })
-    let previous = []
-    try { previous = Object.keys(JSON.parse(fs.readFileSync(path.join(this.derived, 'manifest.json'), 'utf8')).files ?? {}) } catch {}
-    const manifest = { stamp: p.stamp, format: 1, files: {} }
-    for (const [rel, text] of Object.entries(p.files)) {
-      if (!/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+){0,3}$/.test(rel) || rel.includes('..')) throw new Error('invalid_projection_path')
-      const target = path.join(this.derived, rel)
-      fs.mkdirSync(path.dirname(target), { recursive: true })
-      const footer = `\n<!-- ${STAMP} ${JSON.stringify(p.stamp)} -->\n`
-      writeAtomic(target, text + footer)
-      manifest.files[rel] = { sha: sha(text), chars: codePoints(text) }
-    }
-    writeAtomic(path.join(this.derived, 'manifest.json'), JSON.stringify(manifest))
-    // Remove every note from the previous derived generation, including rollout bodies and last-item views.
-    for (const rel of new Set(previous)) {
-      if (Object.hasOwn(manifest.files, rel) || !/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+){0,3}$/.test(rel)) continue
-      const target = path.join(this.derived, rel)
-      try { fs.unlinkSync(target); const dir = path.dirname(target); if (dir !== this.derived) { try { fs.rmdirSync(dir) } catch {} } } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ENOTEMPTY') throw e }
+    // `derived/` is the verified cache consumed by readDerivedSync. The profile
+    // root also receives the documented user/ and projects/ view for people and
+    // external tools; both copies are disposable and share the same authority stamp.
+    for (const mirror of [
+      { dir: this.derived, manifestFile: path.join(this.derived, 'manifest.json') },
+      { dir: this.root, manifestFile: path.join(this.root, 'view-manifest.json') },
+    ]) {
+      fs.mkdirSync(mirror.dir, { recursive: true, mode: 0o700 })
+      let previous = []
+      try { previous = Object.keys(JSON.parse(fs.readFileSync(mirror.manifestFile, 'utf8')).files ?? {}) } catch {}
+      const manifest = { stamp: p.stamp, format: 2, files: {} }
+      for (const [rel, text] of Object.entries(p.files)) {
+        if (!/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+){0,4}$/.test(rel) || rel.includes('..')) throw new Error('invalid_projection_path')
+        const target = path.join(mirror.dir, rel)
+        fs.mkdirSync(path.dirname(target), { recursive: true })
+        const footer = `\n<!-- ${STAMP} ${JSON.stringify(p.stamp)} -->\n`
+        writeAtomic(target, text + footer)
+        manifest.files[rel] = { sha: sha(text), chars: codePoints(text) }
+      }
+      writeAtomic(mirror.manifestFile, JSON.stringify(manifest))
+      // Remove every note from the previous generation, including rollout bodies and last-item views.
+      for (const rel of new Set(previous)) {
+        if (Object.hasOwn(manifest.files, rel) || !/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+){0,4}$/.test(rel)) continue
+        const target = path.join(mirror.dir, rel)
+        try { fs.unlinkSync(target); const dir = path.dirname(target); if (dir !== mirror.dir) { try { fs.rmdirSync(dir) } catch {} } } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ENOTEMPTY') throw e }
+      }
     }
   }
   readDerivedSync(rel) {

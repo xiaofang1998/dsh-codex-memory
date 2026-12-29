@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-codex-memory",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Scoped, inspectable DSH memory with explicit tools, incremental extraction and consolidation.",
+  "description": "Layered, inspectable DSH memory with experience extraction, progressive disclosure, relevance ranking and skill drafts.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -18,8 +18,9 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "test:layout": "node --test test/layout.test.js",
-    "test:unit": "node --test test/memory.test.js test/engine.test.js test/plugin.test.js test/review.test.js test/memory-budget-edge.test.js",
-    "test:host": "node --test test/host.test.js test/review-host.test.js test/joint-host.test.js"
+    "test:unit": "node --test test/memory.test.js test/engine.test.js test/plugin.test.js test/review.test.js test/memory-budget-edge.test.js test/v020.test.js",
+    "test:host": "node --test test/host.test.js test/review-host.test.js test/joint-host.test.js test/joint-v020-host.test.js",
+    "bench": "node bench/benchmark.mjs"
   },
   "exports": {
     ".": "./index.js",

@@ -1,0 +1,133 @@
+{
+  "generatedAt": "2026-12-29T16:19:28.706Z",
+  "config": {
+    "newInjectionBudget": 3000,
+    "coreBudget": 1200,
+    "indexBudget": 1800,
+    "legacyInjectionBudget": 6000
+  },
+  "scenarios": [
+    {
+      "memories": 10,
+      "legacyInjectionChars": 2918,
+      "newInjectionChars": 2938,
+      "newInjectionBudgetRespected": true,
+      "disabledInjectionChars": 0,
+      "newMainPathAssemblyMs": 1.473,
+      "legacyMainPathAssemblyMs": 0.149,
+      "searchMs": 0.131,
+      "searchHits": 3,
+      "searchHitIds": [
+        "aae3d73bc9d0",
+        "27e5cecd4ebd",
+        "dd3d97123950"
+      ],
+      "coreIds": 6,
+      "indexIds": 9,
+      "topics": 11,
+      "skillCandidates": 1,
+      "renderChars": 11956,
+      "injectCharsDelta": 20
+    },
+    {
+      "memories": 100,
+      "legacyInjectionChars": 5767,
+      "newInjectionChars": 2940,
+      "newInjectionBudgetRespected": true,
+      "disabledInjectionChars": 0,
+      "newMainPathAssemblyMs": 1.949,
+      "legacyMainPathAssemblyMs": 2.706,
+      "searchMs": 0.858,
+      "searchHits": 5,
+      "searchHitIds": [
+        "9f35fc6ed498",
+        "d80265d20482",
+        "52f064dab919",
+        "300dab5ffd77",
+        "93a487784b67"
+      ],
+      "coreIds": 6,
+      "indexIds": 9,
+      "topics": 11,
+      "skillCandidates": 1,
+      "renderChars": 60446,
+      "injectCharsDelta": -2827
+    },
+    {
+      "memories": 500,
+      "legacyInjectionChars": 5895,
+      "newInjectionChars": 2947,
+      "newInjectionBudgetRespected": true,
+      "disabledInjectionChars": 0,
+      "newMainPathAssemblyMs": 6.227,
+      "legacyMainPathAssemblyMs": 14.382,
+      "searchMs": 3.917,
+      "searchHits": 5,
+      "searchHitIds": [
+        "885913315688",
+        "22d234ed38b0",
+        "ab6d6d165b96",
+        "4fd10f4b0f54",
+        "1407e701de93"
+      ],
+      "coreIds": 6,
+      "indexIds": 9,
+      "topics": 11,
+      "skillCandidates": 1,
+      "renderChars": 219567,
+      "injectCharsDelta": -2948
+    },
+    {
+      "memories": 2000,
+      "legacyInjectionChars": 5895,
+      "newInjectionChars": 2957,
+      "newInjectionBudgetRespected": true,
+      "disabledInjectionChars": 0,
+      "newMainPathAssemblyMs": 22.763,
+      "legacyMainPathAssemblyMs": 58.851,
+      "searchMs": 14.871,
+      "searchHits": 5,
+      "searchHitIds": [
+        "76d8bf038e02",
+        "ddf872ea5435",
+        "2c9da3b78c7f",
+        "44f6c5f30486",
+        "367788a04dad"
+      ],
+      "coreIds": 6,
+      "indexIds": 9,
+      "topics": 11,
+      "skillCandidates": 1,
+      "renderChars": 818079,
+      "injectCharsDelta": -2938
+    }
+  ],
+  "taskComparison": {
+    "noMemoryModelInputChars": 0,
+    "legacyInjectionModelInputChars": 5895,
+    "layeredInjectionModelInputChars": 2961,
+    "layeredInjectionPlusOnDemandReadChars": 4895,
+    "layeredSavesVsLegacyPercent": 49.8,
+    "onDemandSearchHits": 5,
+    "relevantHit": true,
+    "topEntry": {
+      "id": "337e3b81e9bf",
+      "type": "preference",
+      "content": "Validated workflow for runtime-api: run the official AgentLoop and plugin tests before release. detail detail detail detail detail detail detail detail detail detail detail detail detail detail detail detail"
+    }
+  },
+  "backgroundCost": {
+    "phase1Calls": 1,
+    "phase2Calls": 1,
+    "phase1InputChars": 85,
+    "phase2InputChars": 447,
+    "backgroundModelInputChars": 532,
+    "estimatedInputTokens": 134,
+    "estimatedOutputTokens": 255,
+    "storedItems": 1,
+    "storedTasks": 1,
+    "recallHit": true,
+    "recallInjectionChars": 490,
+    "skippedConsolidations": 0
+  }
+}

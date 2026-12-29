@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Codex Memory",
-    "description": "Codex-style persistent memory for DSH: DSH quietly extracts durable preferences, facts and project conventions from conversations, consolidates them in two stages and injects confirmed notes into later sessions. Explicit memory_* tools add, search, update and delete notes with project/user scopes, optimistic version checks and per-write approval, atomic persistence and fail-closed corruption handling. Automatic extraction uses your configured DSH model route; notes live in a local unencrypted JSON store, and deletion does not remove DSH session logs. Zero runtime dependencies. Unofficial community plugin.",
+    "description": "Codex-style persistent memory for DSH v0.2: learns user preferences, project knowledge, proven procedures and failure lessons from conversations, tool results, failure-to-fix chains and Task Gate verification, consolidates them incrementally in two background phases, and injects a bounded core memory plus experience index while detailed handbooks, task summaries and skill drafts stay on demand. Includes tool evidence, deterministic relevance ranking, usage feedback, lifecycle archiving, project/user isolation, per-write approval and atomic fail-closed persistence. Zero runtime dependencies; local unencrypted JSON; unofficial community plugin.",
     "detail": "docs/DETAIL.md"
   }
 }
