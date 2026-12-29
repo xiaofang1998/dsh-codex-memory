@@ -1,0 +1,32 @@
+{
+  "name": "@local/dsh-codex-memory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Scoped, inspectable DSH memory with explicit tools, incremental extraction and consolidation.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xiaofang1998/dsh-codex-memory.git"
+  },
+  "homepage": "https://github.com/xiaofang1998/dsh-codex-memory#readme",
+  "bugs": {
+    "url": "https://github.com/xiaofang1998/dsh-codex-memory/issues"
+  },
+  "keywords": ["dsh", "deepseek-harness", "plugin", "memory", "codex"],
+  "engines": { "dsh": "^0.4.0-rc.1" },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:layout": "node --test test/layout.test.js",
+    "test:unit": "node --test test/memory.test.js test/engine.test.js test/plugin.test.js",
+    "test:host": "node --test test/host.test.js"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": ["index.js", "src", "README.md", "cordis.patch.yml", "locale", "docs", "icon.svg", "LICENSE"],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

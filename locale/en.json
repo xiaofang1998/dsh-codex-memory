@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Codex Memory",
+    "description": "Codex-style memory for DSH. DSH quietly extracts durable preferences, facts and project conventions from conversations, reviews them in two stages, and recalls confirmed notes in later sessions. Explicit memory_* tools add, search, update and delete notes with project/user scopes, optimistic version checks and per-write approval. Automatic extraction uses your configured DSH model route; notes live in a local unencrypted JSON store, and deletion does not remove DSH session logs. Zero runtime dependencies. Unofficial community plugin.",
+    "detail": "docs/DETAIL.md"
+  }
+}
