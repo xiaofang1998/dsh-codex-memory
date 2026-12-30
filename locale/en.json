@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Codex Memory",
-    "description": "Codex-style persistent memory for DSH v0.2: learns user preferences, project knowledge, proven procedures and failure lessons from conversations, tool results, failure-to-fix chains and Task Gate verification, consolidates them incrementally in two background phases, and injects a bounded core memory plus experience index while detailed handbooks, task summaries and skill drafts stay on demand. Includes tool evidence, deterministic relevance ranking, usage feedback, lifecycle archiving, project/user isolation, per-write approval and atomic fail-closed persistence. Zero runtime dependencies; local unencrypted JSON; unofficial community plugin.",
+    "description": "Codex-style long-term memory for DSH. Keep stable preferences, corrections and project decisions with a bounded index and on-demand retrieval. Supports Native and PTC with optional Task Gate evidence. Manual writes require approval. Data is stored as local plaintext JSON and background review uses the configured model. Unofficial community plugin.",
     "detail": "docs/DETAIL.md"
   }
 }

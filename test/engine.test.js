@@ -60,7 +60,7 @@ test('phase 1 protects explicit/user edited keys, rejects unsupported output, ke
 test('phase 2 only exposes auto review items, activates reviewed notes once, and preserves explicit/user notes', async () => {
   const created = { summary: 'Consolidated safe notes', create: [{ type: 'fact', content: 'Confirmed automatic fact', confidence: .9, key: 'confirmed', evidenceIds: ['placeholder'] }, { type: 'preference', content: 'Explicit override attempt', confidence: .95, key: 'explicit-key' }], update: [{ id: 'placeholder', version: 1, needsVerification: false }], delete: [{ id: 'placeholder', version: 1 }] }
   let phase2input = '', rejected = false
-  const o = await setup({ consolidate_cooldown_hours: 0, consolidate_every: 1 }, (req, n) => {
+  const o = await setup({ experience_extraction_enabled: true, consolidate_cooldown_hours: 0, consolidate_every: 1 }, (req, n) => {
     if (req.phase === 'phase1') return JSON.stringify({ summary: 'episode', items: [] })
     phase2input = req.input
     const st = o.ledger.snapshotSync(), auto = st.items.find(i => i.sourceKind === 'transcript'), exp = st.items.find(i => i.sourceKind === 'explicit')
@@ -86,7 +86,7 @@ test('phase 2 only exposes auto review items, activates reviewed notes once, and
 })
 
 test('phase 2 success writes a rollout, protects stale versions, rejects over-capacity batches atomically and does not re-expose edits', async () => {
-  const o = await setup({ max_entries: 3, consolidate_cooldown_hours: 0 })
+  const o = await setup({ experience_extraction_enabled: true, max_entries: 3, consolidate_cooldown_hours: 0 })
   let auto, cinput = ''
   try {
     await o.ledger.transact(st => { addItem(st, { type: 'preference', content: 'Keep explicit', scope, key: 'explicit-key', sourceKind: 'explicit' }, o.c, 1); auto = addItem(st, { type: 'fact', content: 'Auto candidate for review', scope, key: 'auto', sourceKind: 'transcript', via: 'extraction', confidence: .9 }, o.c, 1); auto.needsVerification = true; st.pending.push({ id: 'batch', sessionId: 'session-a', scope, createdAt: 1, itemIds: [auto.id], force: false }); st.pending.push({ id: 'batch2', sessionId: 'session-b', scope, createdAt: 1, itemIds: [auto.id], force: false }) })

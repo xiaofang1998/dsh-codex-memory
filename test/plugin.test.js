@@ -1,3 +1,5 @@
+import os from 'node:os'
+import {pathToFileURL} from 'node:url'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -117,4 +119,25 @@ test('caller identity and unreadable authority fail closed at the tool boundary'
     const prompt = h.sections.get('codex-memory:reference').text({ session: session('C:/synthetic/contract-path', 'contract-session') })
     assert.equal(prompt, ''); assert.ok(h.ctx.logger.warnings.some(x => x.includes('state_corrupt')))
   } finally { h.dispose(); cleanup(root) }
+})
+
+test('memory schemas render in DSH and bounds are checked before execution', async t => {
+  const root = tempRoot('schema')
+  const h = harness()
+  t.after(()=>{ h.dispose(); cleanup(root) })
+  apply(h.ctx, config(root))
+  const bad = [
+    ['memory_search',{query:'a',limit:21}], ['memory_get',{id:'../bad'}],
+    ['memory_list',{offset:-1}], ['memory_delete',{id:'000000000000',version:0}],
+    ['memory_add',{type:'fact',content:'abc',tags:['😀'.repeat(49)]}],
+    ['memory_update',{id:'000000000000',version:1,tags:Array(17).fill('tag')}],
+  ]
+  for (const [name,args] of bad) await assert.rejects(h.tools.get(name).execute(args,exec(name,'bad')), {code:'invalid_argument'})
+  const ok=await h.tools.get('memory_search').execute({query:'ok'+'😀'.repeat(254),limit:20},exec('memory_search','ok'))
+  assert.equal(ok.total,0)
+  const file=path.join(process.env.CODEX_MEMORY_HOST_RUNTIME || path.join(os.tmpdir(),'dsh-codex-memory-host'),'node_modules/@deepseek-ai/dsh-tool-registry-ptc/lib/index.js')
+  if (fs.existsSync(file)) {
+    const {jsonSchemaToTs}=await import(pathToFileURL(file).href)
+    for (const tool of h.tools.values()) assert.notEqual(jsonSchemaToTs(tool.parameters),'unknown',tool.name)
+  }
 })

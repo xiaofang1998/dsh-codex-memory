@@ -1,5 +1,7 @@
 # 从历史任务学习并在新会话召回
 
+本演示显式开启扩展经验提取以展示任务总结。默认配置下只筛选可复用的长期记忆。
+
 本演示使用 `examples/recall-demo.mjs`，只创建临时目录和合成会话，模型为本地确定性 mock。完整 JSON 输出见 `docs/demo-output.json`。
 
 ## 历史 session：失败后修复并验证

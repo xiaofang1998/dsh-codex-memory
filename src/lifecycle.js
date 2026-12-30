@@ -164,10 +164,12 @@ export function maintainState(state, config, now = Date.now(), { inspectProjectV
       (state.projectVersions ??= {})[scope] = { version, checkedAt: now, root }
     }
   }
+  const pendingNotes = new Set((state.pending ?? []).flatMap(p => p.itemIds ?? []))
+  const pendingTasks = new Set((state.pending ?? []).flatMap(p => p.taskIds ?? []))
   if (config.archive_unused_memories && config.max_unused_days > 0) {
     const cutoff = config.max_unused_days * 86400000
     for (const item of state.items) {
-      if (!item.valid || protectedItem(item) || item.status !== 'active') continue
+      if (!item.valid || protectedItem(item) || item.status !== 'active' || pendingNotes.has(item.id)) continue
       if (item.sourceKind !== 'transcript') continue
       const last = Math.max(timestampMs(item.lastUsedAt), timestampMs(item.lastVerifiedAt), timestampMs(item.updatedAt), timestampMs(item.createdAt))
       if (!last || now - last <= cutoff) continue
@@ -182,7 +184,7 @@ export function maintainState(state, config, now = Date.now(), { inspectProjectV
   if (config.max_rollout_age_days > 0) {
     const cutoff = config.max_rollout_age_days * 86400000
     for (const task of state.tasks ?? []) {
-      if (task.status !== 'active' && task.status !== 'provisional') continue
+      if (pendingTasks.has(task.id) || (task.status !== 'active' && task.status !== 'provisional')) continue
       const last = Math.max(timestampMs(task.lastUsedAt), timestampMs(task.updatedAt), timestampMs(task.createdAt))
       if (!last || now - last <= cutoff) continue
       if ((task.usageCount ?? 0) > 0 || (task.retrievalCount ?? 0) > 0) continue

@@ -12,7 +12,7 @@ import { session, user, assistant, tempRoot, cleanup } from '../test/helpers.js'
 const now = 1_700_000_000_000
 const cwd = path.resolve('.')
 const scope = 'project:' + projectId({ cwd }).id
-const base = normalizeConfig({ max_entries: 5000, max_inject_chars: 3000, core_memory_max_chars: 1200, memory_index_max_chars: 1800, progressive_memory_enabled: true, relevance_ranking_enabled: true, min_idle_minutes: 0, min_session_messages: 2, consolidate_every: 1, consolidate_cooldown_hours: 0, max_retries: 0, model_timeout_ms: 2000 })
+const base = normalizeConfig({ experience_extraction_enabled: true, skill_distillation_enabled: true, max_entries: 5000, max_inject_chars: 3000, core_memory_max_chars: 1200, memory_index_max_chars: 1800, progressive_memory_enabled: true, relevance_ranking_enabled: true, min_idle_minutes: 0, min_session_messages: 2, consolidate_every: 1, consolidate_cooldown_hours: 0, max_retries: 0, model_timeout_ms: 2000 })
 const legacy = normalizeConfig({ ...base, max_inject_chars: 6000, progressive_memory_enabled: false })
 
 function seed(count) {

@@ -78,6 +78,52 @@ test('05 搜索总数和截断标记应基于命中条数',async t=>{
   const result=await h.plugin()('memory_search',{query:'anchorword',limit:1})
   assert.deepEqual([result.total,result.truncated],[1,false])
 })
+test('搜索在分页前合并同一条目的派生主题，保留 PTC 片段和独立来源',async t=>{
+  const h=init(t)
+  const content='falcon 以两份清单交接'
+  await h.ledger.transact(st=>{
+    h.put(st,content,{tags:['falcon-project']})
+    h.put(st,content,{scope:'user',tags:['falcon-user']})
+  })
+  const call=h.plugin()
+  const found=await call('memory_search',{query:'falcon',limit:2})
+  assert.deepEqual([found.total,found.truncated,found.items.length],[2,false,2])
+  assert.deepEqual(found.items.map(i=>i.scope).sort(),['project','user'])
+  for(const i of found.items) {
+    assert.equal(i.kind,'entry')
+    assert.equal(i.snippet,content)
+    assert.equal(i.content,content)
+  }
+  const page=await call('memory_search',{query:'falcon',limit:1})
+  assert.deepEqual([page.total,page.truncated,page.items[0].id],[2,true,found.items[0].id])
+  const userOnly=await call('memory_search',{query:'falcon',scope:'user'})
+  assert.deepEqual(userOnly.items.map(i=>i.scope),['user'])
+})
+test('仅标题命中的单条目主题仍可发现，按 ID 读取不受合并影响',async t=>{
+  const h=init(t)
+  const entry=await h.ledger.transact(st=>h.put(st,'Use pinecone for offline export'))
+  const call=h.plugin()
+  const byTitle=await call('memory_search',{query:'Project facts'})
+  assert.deepEqual(byTitle.items.map(i=>i.kind),['topic'])
+  const both=await call('memory_search',{query:'Project facts pinecone'})
+  assert.deepEqual(both.items.map(i=>i.id),[entry.id])
+  const topic=await call('memory_get',{id:byTitle.items[0].id,kind:'topic'})
+  assert.deepEqual(topic.item.itemIds,[entry.id])
+})
+test('多来源主题仍可搜索并通过原 ID 读取所有来源',async t=>{
+  const h=init(t)
+  await h.ledger.transact(st=>{
+    h.put(st,'steelblue offline transfer',{tags:['steelblue']})
+    h.put(st,'steelblue duplicate checklist',{tags:['steelblue']})
+  })
+  const call=h.plugin()
+  const result=await call('memory_search',{query:'steelblue'})
+  const topic=result.items.find(i=>i.kind==='topic')
+  assert.ok(topic)
+  const detail=await call('memory_get',{id:topic.id})
+  assert.deepEqual(detail.item.itemIds.sort(),result.items.filter(i=>i.kind==='entry').map(i=>i.id).sort())
+  assert.equal(detail.item.itemIds.length,2)
+})
 test('06 更正自动条目后，旧说法不能通过 evidence 再次返回',async t=>{
   const h=init(t)
   const item=await h.ledger.transact(st=>h.put(st,'Use old-manager',{sourceKind:'transcript',confidence:.9,events:[{seq:1,redacted:'Use old-manager'}]}))
@@ -168,4 +214,35 @@ test('16 注入预算默认值下，显式新增、纠正与删除应在下一�
   assert.doesNotMatch(prompt(),/方案甲/)
   await call('memory_delete',{id:item.id,version:edited.item.version})
   assert.doesNotMatch(prompt(),/方案乙/)
+})
+
+test('a ticking clock cannot reorder equal memories between commit and reload', async t => {
+  const h = init(t)
+  const now = Date.UTC(2026,0,1)
+  const clock = Date.now
+  let tick = now
+  try {
+    Date.now = () => tick++
+    await h.ledger.transact(st => {
+      for (const content of ['anchorword','unrelated']) addItem(st,{type:'fact',scope:'user',content},h.config,now)
+      st.items.sort((a,b)=>b.id.localeCompare(a.id))
+    })
+    Date.now = () => now + 10000
+    assert.equal(h.ledger.snapshotSync().items.length,2)
+  } finally { Date.now = clock }
+})
+test('persisted summaries survive aging past the recency window', async t => {
+  const h = init(t)
+  const now = Date.UTC(2026,0,1)
+  const clock = Date.now
+  try {
+    Date.now = () => now
+    await h.ledger.transact(st => {
+      for (const content of ['recent','old']) addItem(st,{type:'fact',scope:'user',content},h.config,now)
+      st.items.sort((a,b)=>a.id.localeCompare(b.id))
+      st.items[0].updatedAt = now - 7*86400000
+    })
+    Date.now = () => now + 45*86400000
+    assert.equal(h.ledger.snapshotSync().items.length,2)
+  } finally { Date.now = clock }
 })

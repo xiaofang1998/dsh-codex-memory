@@ -76,7 +76,7 @@ async function init(t,settings={},both=false,rewrite=false){
     assert.ok(!res.isError,res.error?.message)
     return res.value
   }
-  return {a,b,agent,speak,trace,requests,call}
+  return {root:tmp.path,a,b,agent,speak,trace,requests,call}
 }
 
 const options={generate_memories:true,min_idle_minutes:0,consolidate_every:1}
@@ -153,4 +153,29 @@ hostTest('官方 AgentLoop 长回复后的第二轮用户偏好也要进入提�
   const jobs=h.requests.filter(x=>x.model==='extract')
   t.diagnostic(JSON.stringify(jobs.map(x=>({chars:x.body.length,second:x.body.includes('late preference marker')}))))
   assert.ok(jobs.some(x=>x.body.includes('late preference marker')))
+})
+
+hostTest('first and later requests see the same scoped index without automatic procedure bodies',async t=>{
+  const h=await init(t,{usage_tracking_enabled:false})
+  const {Ledger}=await import('../src/ledger.js')
+  const {addItem}=await import('../src/store.js')
+  const {normalizeConfig}=await import('../src/config.js')
+  const {projectId}=await import('../src/pathing.js')
+  const config=normalizeConfig({generate_memories:false,usage_tracking_enabled:false})
+  const scope='project:'+projectId({cwd:h.a}).id
+  const ledger=new Ledger({root:path.join(h.root,'profiles','test'),config})
+  await ledger.transact(state=>{
+    for(let i=0;i<12;i++) addItem(state,{scope,type:'project_fact',content:'Build pipeline note '+i,sourceKind:'transcript',confidence:.9,tags:['notes']},config,Date.now())
+    addItem(state,{scope,type:'procedure',content:'Export compression uses archive-helper.mjs',sourceKind:'transcript',confidence:.9,tags:['archive-topic']},config,Date.now()-864000000)
+  })
+  const active=await h.agent('inbox-rank')
+  await h.speak(active,'How does export compression work?')
+  assert.equal(h.requests.length,1)
+  assert.match(h.requests[0].body,/archive-topic/)
+  assert.doesNotMatch(h.requests[0].body,/archive-helper\.mjs/)
+  await h.speak(await h.agent('different-topic'),'Where is the build pipeline?')
+  assert.doesNotMatch(h.requests.at(-1).body,/archive-helper\.mjs/)
+  await h.speak(await h.agent('different-project',h.b),'How does export compression work?')
+  assert.doesNotMatch(h.requests.at(-1).body,/archive-topic/)
+  assert.doesNotMatch(h.requests.at(-1).body,/archive-helper\.mjs/)
 })

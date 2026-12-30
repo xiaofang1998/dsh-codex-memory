@@ -1,11 +1,12 @@
 // Runtime validation is authoritative. A bounded, serializable schema is also exported for inspection.
 export const DEFAULTS = Object.freeze({
   enabled: true, use_memories: true, generate_memories: true, scoped_project_memory: true,
-  experience_extraction_enabled: true, tool_evidence_enabled: true, task_gate_integration_enabled: true,
-  progressive_memory_enabled: true, relevance_ranking_enabled: true,
+  experience_extraction_enabled: false, tool_evidence_enabled: true, task_gate_integration_enabled: true,
+  execution_grounding_integration_enabled: true,
+  progressive_memory_enabled: true, relevance_ranking_enabled: false,
   backfill_history: false, min_idle_minutes: 30, min_session_messages: 4,
   consolidate_every: 3, consolidate_cooldown_hours: 6, max_summary_chars: 8000,
-  max_inject_chars: 3000, core_memory_max_chars: 1200, memory_index_max_chars: 1800,
+  max_inject_chars: 3000, core_memory_max_chars: 1200, memory_index_max_chars: 800,
   max_item_chars: 1200, max_entries: 200,
   max_raw_chars: 24000, max_rollout_summaries: 40, max_rollout_chars: 4000,
   max_evidence_chars: 6000, max_evidence_chars_by_event: 600,
@@ -13,7 +14,7 @@ export const DEFAULTS = Object.freeze({
   max_model_output_chars: 12000, max_snapshot_entries: 120, max_state_chars: 2000000,
   max_retries: 1, model_timeout_ms: 45000, max_concurrent_jobs: 1,
   usage_tracking_enabled: true, max_unused_days: 90, max_rollout_age_days: 60,
-  archive_unused_memories: true, skill_distillation_enabled: true,
+  archive_unused_memories: true, skill_distillation_enabled: false,
   skill_min_successful_tasks: 3, skill_auto_publish: false, log_stats: true,
   phase1_model: '', phase2_model: '', memories_root: '', profile: '',
 })
@@ -36,6 +37,9 @@ export const CONFIG_SCHEMA = Object.freeze({
       ? { type: 'integer', default: v, minimum: BOUNDS[k][0], maximum: BOUNDS[k][1] }
       : { type: 'string', default: v, minLength: 0, maxLength: k === 'memories_root' ? 4096 : 256 }])),
 })
+export function validModelRoute(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\/[A-Za-z0-9][A-Za-z0-9_.:/-]{0,440}$/.test(value) && !value.includes('..')
+}
 export function normalizeConfig(input = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('invalid_config')
   const out = { ...DEFAULTS }
@@ -54,7 +58,7 @@ export function normalizeConfig(input = {}) {
     if (!Number.isInteger(out[k]) || out[k] < lo || out[k] > hi) throw new TypeError('out_of_range_' + k)
   }
   for (const k of ['phase1_model', 'phase2_model']) {
-    if (out[k] && (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\/[A-Za-z0-9][A-Za-z0-9_.:/-]{0,440}$/.test(out[k]) || out[k].includes('..'))) throw new TypeError('invalid_model_route_' + k)
+    if (out[k] && !validModelRoute(out[k])) throw new TypeError('invalid_model_route_' + k)
   }
   // The route is a single path segment, not a path or a traversal expression.
   if (out.profile && !/^[a-z0-9_-]{1,64}$/.test(out.profile)) throw new TypeError('invalid_profile')

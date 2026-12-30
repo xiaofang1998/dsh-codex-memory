@@ -22,7 +22,8 @@ export function computeAuthorityHash(state) {
   return sha(JSON.stringify(authority), 64)
 }
 export function projectionConfigHash(config) {
-  return sha(JSON.stringify(Object.fromEntries(PROJECTION_CONFIG_KEYS.map(key => [key, config[key]]))), 64)
+  // Existing views use the normal config-change rebuild after integrity checks.
+  return sha(JSON.stringify({ renderer: 5, config: Object.fromEntries(PROJECTION_CONFIG_KEYS.map(key => [key, config[key]])) }), 64)
 }
 
 export function stampFor(state, files) {
@@ -180,6 +181,7 @@ export class Ledger {
         const result = fn(state)
         if (result && typeof result.then === 'function') throw new MemoryError('async_transaction_forbidden')
         state.revision = before + 1
+        state.projectionAt = this.now()
         state.authorityHash = computeAuthorityHash(state)
         state.projections = null; state.projectionHash = ''
         checkState(state, this.config)

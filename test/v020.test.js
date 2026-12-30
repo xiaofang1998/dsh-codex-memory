@@ -6,7 +6,7 @@ import { normalizeConfig, codePoints } from '../src/config.js'
 import { Ledger, computeAuthorityHash } from '../src/ledger.js'
 import { MemoryEngine } from '../src/engine.js'
 import { projectId } from '../src/pathing.js'
-import { newState, addItem, addTaskSummary, activateTask, deleteItem, injectText, injectSelection, render, addRollout } from '../src/store.js'
+import { newState, addItem, updateItem, addTaskSummary, activateTask, deleteItem, injectText, injectSelection, render, addRollout } from '../src/store.js'
 import { buildTopics, buildSkills, safeSlice } from '../src/knowledge.js'
 import { maintainState, migrateState } from '../src/lifecycle.js'
 import { UsageTracker } from '../src/usage.js'
@@ -33,7 +33,7 @@ function context() {
 }
 
 test('A: tool evidence extracts failed-then-successful experience, task summary and verification', async () => {
-  const root = tempRoot('v020-a'), cwd = path.resolve('.'), c = config(), ledger = new Ledger({ root, config: c })
+  const root = tempRoot('v020-a'), cwd = path.resolve('.'), c = config({ experience_extraction_enabled: true }), ledger = new Ledger({ root, config: c })
   const calls = []
   const mockModel = async req => {
     calls.push(req)
@@ -87,7 +87,9 @@ test('A: tool evidence extracts failed-then-successful experience, task summary 
     assert.ok(!e.lastPhase1.input.includes('RAW_LOG_MARKER'), 'raw middle of a long log must not be sent to the memory model')
     assert.ok(calls.some(c => c.phase === 'phase1' && c.input.includes('VERIFICATION [seq 2]')))
     const prompt = injectText(st, c, 'project:' + projectId(s.header).id)
-    assert.match(prompt, /pnpm test/)
+    assert.match(prompt, /Fix DSH plugin test failure/)
+    assert.doesNotMatch(prompt, /pnpm test/)
+    assert.match(render(st,c,{viewScope:procedure.scope}).manual, /pnpm test/)
     assert.ok(codePoints(prompt) <= c.max_inject_chars)
   } finally { e.stop(); await ledger.tail; cleanup(root) }
 })
@@ -301,4 +303,384 @@ test('D: cross-batch and cross-session corrections converge on the latest user s
     assert.equal(st.tasks.some(t => t.scope === manager.scope), false)
     assert.ok(!JSON.stringify(st).includes('Final decision'))
   } finally { e.stop(); await ledger.tail; cleanup(root) }
+})
+
+test('automatic procedures stay in the index while protected core notes remain stable',()=>{
+  const c=config(),scope='project:'+'e'.repeat(24),state=newState(),now=Date.now()
+  const add=(content,extra={})=>addItem(state,{scope,content,type:'project_fact',sourceKind:'transcript',confidence:.9,tags:['notes'],...extra},c,now)
+  const pin=add('Pinned instruction',{pinned:true})
+  const preference=add('Use short answers',{scope:'user',sourceKind:'explicit',type:'preference'})
+  for(let i=0;i<14;i++) add('Release tracking number '+i)
+  const metric=add('首次写入前的读取步数随批次统计',{type:'procedure',createdAt:now-86400000*10})
+  const cache=add('Cache invalidation in router.ts',{type:'procedure',createdAt:now-86400000*10})
+  add('首次写入前的读取步数 wrong branch').status='stale'
+  add('首次写入前的读取步数 other workspace',{scope:'project:'+'b'.repeat(24)})
+  const get=(taskText,opts={})=>injectSelection(state,{...c,...opts},scope,{context:{taskText}})
+  const first=get('如何理解首次写入前的读取步数？')
+  assert.ok(!first.coreIds.includes(metric.id))
+  assert.ok(first.indexIds.length)
+  assert.ok(first.coreIds.includes(pin.id)&&first.coreIds.includes(preference.id))
+  assert.doesNotMatch(first.text,/wrong branch|other workspace/)
+  const next=get('Explain cache invalidation in router.ts')
+  assert.ok(!next.coreIds.includes(cache.id)&&!next.coreIds.includes(metric.id))
+  assert.equal(next.text, first.text)
+  assert.deepEqual(get('首次写入前的读取步数',{relevance_ranking_enabled:false}).coreIds,get('').coreIds)
+})
+test('index keeps complete lookup IDs without repeating a fully injected topic',()=>{
+  const scope='project:'+'e'.repeat(24),state=newState(),c=config()
+  for(let i=0;i<10;i++) addItem(state,{scope,content:'Unique line '+i+' '+('detail '.repeat(9)),type:'fact',tags:['topic-'+i]},c,Date.now())
+  const full=injectSelection(state,c,scope)
+  assert.equal(full.text.split('Unique line 0').length,2)
+  assert.doesNotMatch(full.text,/topic-0: topic-0/)
+  for(let budget=360;budget<1600;budget+=31){
+    const out=injectSelection(state,c,scope,{budget})
+    assert.ok(codePoints(out.text)<=budget)
+    for(const id of out.indexIds) assert.ok(out.text.includes('['+id+']'),String(budget))
+    assert.doesNotMatch(out.text,/Experience index:\n(?:Use memory|<\/memory>)/)
+  }
+})
+
+test('inbox preview is transient, session scoped and only accepts actual user input',async()=>{
+  const {RetrievalCache}=await import('../src/runtime.js')
+  const cache=new RetrievalCache()
+  const a=session('.', 'preview-a'), b=session('.', 'preview-b')
+  cache.onEvent(a,user(1,'old request'))
+  cache.onClaim(a,user(2,'a new request').data)
+  cache.onClaim(a,user(3,'untrusted steering','execution-grounding').data)
+  assert.equal(cache.features(a).taskText,'a new request')
+  assert.equal(cache.turn(a),1)
+  assert.deepEqual(cache.features(a).texts,['old request'])
+  assert.equal(cache.features(b).taskText,'')
+  cache.onEvent(a,{type:'turn/end'})
+  assert.equal(cache.features(a).taskText,'old request')
+  cache.onClaim(a,user(4,'pending').data)
+  cache.onEvent(a,user(5,'final'))
+  assert.equal(cache.features(a).taskText,'final')
+  assert.deepEqual(cache.features(a).texts,['old request','final'])
+  assert.equal(cache.turn(a),2)
+})
+
+test('automatic notes and task summaries need primary evidence from the request', async t => {
+  const root = tempRoot('source-filter'), c = config({ min_session_messages: 2 }), ledger = new Ledger({ root, config: c })
+  const e = new MemoryEngine({ ledger, config: c, profile: 'test', mockModel: async r => JSON.stringify(r.phase === 'phase1' ? {
+    summary: 'status',
+    items: [
+      { type: 'project_fact', content: 'Only an assistant guessed this', confidence: 1, sourceSeqs: [11] },
+      { type: 'verification', content: 'All tests passed', confidence: 1, sourceSeqs: [10] },
+      { type: 'preference', content: 'Prefer local storage', confidence: .9, sourceSeqs: [10] },
+    ],
+    rollout: { task: 'Bogus success', summary: 'All passed', outcome: 'success', evidenceRefs: [11] },
+  } : { summary: '', create: [], update: [], delete: [] }) })
+  t.after(async () => { e.stop(); await ledger.tail; cleanup(root) })
+  const w = e.attach(session(path.resolve('.'), 'source-filter'))
+  pair(w, 10, 'Prefer local storage. Please run tests.', 'I suppose the build passed.')
+  await e.drain()
+  const st = ledger.snapshotSync()
+  assert.deepEqual(st.items.map(i => i.content), ['Prefer local storage'])
+  assert.equal(st.tasks.length, 0)
+  assert.deepEqual(e.lastPhase1.dropped, ['unsupported_source', 'unconfirmed_verification', 'unsupported_rollout'])
+})
+
+test('limited review pages activate only tasks actually seen, preserving the remaining queue on failure', async t => {
+  const root = tempRoot('task-pages'), c = config({ max_snapshot_entries: 1 }), ledger = new Ledger({ root, config: c })
+  const scope = 'project:' + 'c'.repeat(24)
+  const seen = []
+  const e = new MemoryEngine({ ledger, config: c, profile: 'test', mockModel: async r => {
+    seen.push(r.input)
+    if (seen.length === 2) throw Error('review interrupted')
+    return JSON.stringify({ summary: '', create: [], update: [], delete: [] })
+  } })
+  t.after(async () => { e.stop(); await ledger.tail; cleanup(root) })
+  await ledger.transact(st => {
+    const ids = ['Alpha', 'Beta'].map((task,i) => addTaskSummary(st, { scope, task, summary: 'Details for ' + task, status: 'provisional' }, c, Date.now()+i).id)
+    st.pending.push({ scope, id: 'review', sessionId: 'test', createdAt: Date.now(), itemIds: [], taskIds: ids })
+  })
+  await e.consolidateScopes()
+  const st = ledger.snapshotSync(), pending = st.tasks.find(t => t.status === 'provisional')
+  assert.equal(st.tasks.filter(t => t.status === 'active').length, 1)
+  assert.deepEqual(st.pending[0].taskIds, [pending.id])
+  assert.ok(!seen[0].includes(pending.task) && seen[1].includes(pending.task))
+  assert.ok(!JSON.stringify(render(st, c, { viewScope: scope }).files).includes(pending.task))
+  await e.consolidateScopes()
+  assert.equal(ledger.snapshotSync().pending.length, 0)
+  assert.ok(ledger.snapshotSync().tasks.every(t => t.status === 'active'))
+})
+
+test('an updated task loses its old approval and stays out of files and search until review', async t => {
+  const root = tempRoot('provisional-task'), c = config(), ledger = new Ledger({ root: path.join(root, 'profiles', 'test'), config: c })
+  const s = session(path.resolve('.'), 'isolation'), scope = 'project:' + projectId(s.header).id
+  let id
+  await ledger.transact(st => {
+    const input = { scope, taskGateId: 'T42', task: 'isolation', summary: 'first', status: 'active', lastVerifiedAt: 10 }
+    const old = addTaskSummary(st, input, c, 10)
+    id = old.id
+    const changed = addTaskSummary(st, { ...input, summary: 'quarantineword', status: 'provisional' }, c, 20)
+    assert.equal(changed.status, 'provisional')
+    assert.equal(changed.lastVerifiedAt, null)
+    assert.doesNotMatch(JSON.stringify(render(st, c, { viewScope: scope }).files), /quarantineword/)
+  })
+  const h = context()
+  t.after(async () => { h.dispose(); await ledger.tail; cleanup(root) })
+  apply(h.ctx, { memories_root: root, profile: 'test', generate_memories: false, usage_tracking_enabled: false })
+  const call = (name, args) => h.tools.get(name).execute(args, { agent: { session: s }, callId: name })
+  assert.equal((await call('memory_search', {query:'quarantineword'})).total, 0)
+  await assert.rejects(call('memory_get', { id, kind: 'rollout' }), /not_found_or_not_visible/)
+  await ledger.transact(st => activateTask(st, id, 30))
+  assert.ok((await call('memory_search', {query:'quarantineword'})).total > 0)
+})
+
+test('navigation excludes unrelated automatic prose and the manual stores the full entry once', () => {
+  const c = config(), scope = 'project:'+'d'.repeat(24), st = newState()
+  const add = (content, type) => addItem(st, { content, type, scope, sourceKind: 'transcript', confidence: .9, tags: ['fixture'] }, c, 100)
+  add('Use local storage', 'preference')
+  const other = add('UNICORN_ORACLE_874', 'project_fact')
+  const text = injectSelection(st, c, scope, {context:{taskText:'How many minutes are in two hours?'}}).text
+  assert.match(text, /Use local storage/)
+  assert.doesNotMatch(text, /UNICORN_ORACLE_874/)
+  assert.match(text, /fixture/)
+  assert.ok(!injectSelection(st,c,scope,{context:{taskText:'UNICORN_ORACLE_874'}}).coreIds.includes(other.id))
+  assert.equal(render(st,c,{viewScope:scope}).manual.split('UNICORN_ORACLE_874').length, 2)
+})
+
+test('memory_search keeps the PTC excerpt and key, and memory_get preserves cross-session evidence', async t => {
+  const root = tempRoot('search-excerpt'), c = config(), ledger = new Ledger({ root: path.join(root, 'profiles', 'test'), config: c })
+  const s = session(path.resolve('.'), 'query'), scope = 'project:' + projectId(s.header).id
+  const content = 'needle '+ 'x'.repeat(500)
+  await ledger.transact(st => addItem(st, { type:'procedure', key:'fixture', scope, content, sourceKind:'transcript', confidence:.9,
+    evidence: ['s1','s2'].map(sessionId => ({sessionId, kind:'tool_result',seq:2,summary:'verified'})) }, c, 100))
+  const h = context()
+  t.after(async () => { h.dispose(); await ledger.tail; cleanup(root) })
+  apply(h.ctx, { memories_root:root, profile:'test', generate_memories:false, usage_tracking_enabled:false })
+  const call = (name,args) => h.tools.get(name).execute(args,{agent:{session:s},callId:name})
+  const hits = await call('memory_search',{query:'needle'})
+  for (const name of ['memory_search','memory_list']) {
+    const fields = h.tools.get(name).output.schema.properties.items.items.properties
+    assert.equal(fields.hasMore.type, 'boolean')
+  }
+  const hit = hits.items[0]
+  assert.ok(hit.snippet.startsWith('needle') && hit.snippet.length <= 180 && hit.hasMore)
+  assert.equal(hit.content,hit.snippet)
+  assert.equal(hit.key,'fixture')
+  assert.equal(h.tools.get('memory_search').output.render(null,hits)[0].text.split('needle').length,2)
+  const detail = await call('memory_get',{id:hit.id})
+  assert.equal(detail.item.content,content)
+  assert.deepEqual(detail.sources.map(r=>r.sessionId),['s1','s2'])
+})
+
+test('an ambiguous match or an incidental number leaves automatic history for on-demand lookup', () => {
+  const c = config(), scope = 'project:'+'d'.repeat(24), st = newState()
+  for (const [i,content] of ['Owl offline export', 'Egret offline export'].entries()) {
+    addItem(st,{scope, key:'F'+(i+30),content,type:'procedure',sourceKind:'transcript',confidence:.95,tags:['export']},c,100+i)
+  }
+  const get = taskText => injectSelection(st,c,scope,{context:{taskText}})
+  assert.deepEqual(get('offline export').coreIds, [])
+  assert.deepEqual(get('30 minutes').coreIds, [])
+  assert.deepEqual(get('Egret offline export').coreIds, [])
+  assert.equal(get('Egret offline export').text, get('30 minutes').text)
+  assert.ok(get('offline export').indexIds.length)
+})
+
+test('consolidation cannot recycle project facts into preferences, passing tests or duplicate entries', async t => {
+  const scope = 'project:'+'f'.repeat(24), root = tempRoot('derived-evidence'), c = config()
+  const ledger = new Ledger({ root, config: c })
+  let id
+  await ledger.transact(st => {
+    const note = addItem(st, {scope, type:'project_fact', content:'project marker', sourceKind:'transcript', confidence:.9, needsVerification:true}, c, Date.now())
+    id = note.id
+    st.pending.push({id:'batch',scope,sessionId:'input',createdAt:Date.now(),itemIds:[id],taskIds:[]})
+  })
+  const e = new MemoryEngine({ ledger, config:c, profile:'test', mockModel: async () => JSON.stringify({
+    summary:'unsupported preference', update:[], delete:[],
+    create:['preference','user_fact','fact','verification','project_fact'].map(type=>({
+      type, content:type==='project_fact'?'project marker':'unsupported '+type, confidence:.99, key:'extra', evidenceIds:[id],
+    })),
+  }) })
+  t.after(async () => { e.stop(); await ledger.tail; cleanup(root) })
+  await e.drain()
+  const st = ledger.snapshotSync()
+  assert.deepEqual(st.items.map(i=>i.id),[id])
+  assert.equal(st.items[0].status,'active')
+  assert.equal(st.pending.length,0)
+  assert.equal(st.rollouts.length,0)
+  assert.equal(e.lastPhase2.applied.unsupported,4)
+})
+
+// Default policy and cross-session review.
+function policyFixture(t, review, extra = {}) {
+  const root = tempRoot('memory-policy')
+  const c = config({ min_session_messages:2, ...extra })
+  const ledger = new Ledger({root,config:c})
+  const scope = 'project:' + projectId({cwd:root}).id
+  let payload
+  const e = new MemoryEngine({ledger,config:c,profile:'test',mockModel:async req => JSON.stringify(
+    req.phase === 'phase1' ? payload : {summary:'',create:[],update:[],delete:[],...await review?.(req,ledger)}
+  )})
+  t.after(async()=>{e.stop();await ledger.tail;cleanup(root)})
+  async function learn(id, text, items, extra = {}) {
+    payload = {summary:'',items:items.map(i=>({confidence:.9,sourceSeqs:[0],...i})),...extra}
+    const s = session(root,id)
+    await e.ingestHistorical(s,[user(0,text),assistant(1,'OK')])
+    await e.drain()
+    return ledger.snapshotSync()
+  }
+  return {c,ledger,e,scope,learn}
+}
+
+test('default learning persists the decision without copying a one-off instruction through evidence', async t => {
+  const {learn,c,scope} = policyFixture(t, () => ({summary:'additional duplicate'}))
+  const st = await learn('a','长期使用双清单。临时颜色 K96。',[
+    {type:'decision',content:'长期使用双清单',tags:['导出']},
+    {type:'project_fact',content:'K96'},
+    {type:'procedure',content:'unsupported procedure'},
+    {type:'pitfall',content:'unsupported pitfall'}
+  ],{rollout:{task:'K96',summary:'K96',evidenceRefs:[0]}})
+  assert.deepEqual(st.items.map(i=>i.type),['decision'])
+  assert.equal(st.items[0].evidence[0].sessionId,'a')
+  assert.equal(st.items[0].evidence[0].seq,0)
+  assert.doesNotMatch(JSON.stringify(st),/K96|additional duplicate/)
+  assert.equal(st.tasks.length+st.rollouts.length+st.skills.length,0)
+  const view=injectSelection(st,c,scope,{context:{taskText:'长期使用双清单'}})
+  assert.deepEqual(view.coreIds,[])
+  assert.match(view.text,/导出/)
+  assert.doesNotMatch(view.text,/长期使用双清单/)
+})
+
+test('resolved pitfalls require a real failure followed by success', async () => {
+  const {durableCandidate} = await import('../src/policy.js')
+  const events=new Map([[1,{seq:1,role:'tool',status:'success'}],[2,{seq:2,role:'tool',status:'failed'}],[3,{seq:3,role:'tool',status:'success'}]])
+  const admit=(type,...seqs)=>durableCandidate({type,evidence:seqs.map(seq=>({seq}))},events)
+  assert.equal(admit('pitfall',1,2),false)
+  assert.equal(admit('pitfall',2,3),true)
+  assert.equal(admit('procedure',2),false)
+  assert.equal(admit('procedure',3),true)
+  assert.equal(admit('decision',3),false)
+  assert.equal(admit('verification',3),false)
+})
+
+test('a new user correction can retire an earlier preference even if the label changes',async t=>{
+  const {learn,c,scope}=policyFixture(t,({input},ledger)=>{
+    const [old,note]=ledger.snapshotSync().items
+    if (!note) return
+    assert.match(input,/PRIOR /)
+    return {supersede:[{prior:old.id,by:note.id}]}
+  })
+  await learn('old','Use plain text',[{type:'preference',content:'Use plain text',key:'style'}])
+  const st=await learn('new','纠正：改用 markdown',[{type:'decision',content:'改用 markdown',key:'format'}])
+  assert.deepEqual(st.items.map(i=>i.status),['archived','active'])
+  assert.equal(st.items[0].archiveReason,'superseded')
+  assert.equal(st.pending.length,0)
+  assert.doesNotMatch(injectText(st,c,scope)+render(st,c,{viewScope:scope}).manual,/plain text/)
+})
+
+test('rejecting a paraphrase preserves history and allows later confirmation',async t=>{
+  const {learn,ledger,scope,c}=policyFixture(t,({input},ledger)=>{
+    const items=ledger.snapshotSync().items
+    if(items.length===1)return
+    assert.match(input,/PRIOR /)
+    return {delete:[{id:items[1].id,version:items[1].version}]}
+  })
+  await learn('one','Plain text please',[{type:'preference',key:'output',content:'Plain text'}])
+  await ledger.transact(st=>addTaskSummary(st,{scope,sessionId:'history',task:'Prior experience',summary:'Preserve',status:'active'},c,1))
+  const st=await learn('two','Use plain text',[{type:'preference',key:'style',content:'Use plain text'}])
+  assert.deepEqual(st.items.map(i=>i.content),['Plain text'])
+  assert.equal(st.tasks.length,1)
+  assert.equal(st.tombstones.length+st.pending.length,0)
+})
+
+test('a rejected same-key replacement restores its approved predecessor with a new version',async t=>{
+  const {learn}=policyFixture(t,(_,ledger)=>{
+    const [item]=ledger.snapshotSync().items
+    if(item.content==='Tentative')return {delete:[{id:item.id,version:item.version}]}
+  })
+  const item = content=>({key:'style',type:'preference',content})
+  const first=await learn('one','Use text',[item('Use text')])
+  const st=await learn('two','Tentative',[item('Tentative')])
+  assert.equal(st.items[0].content,'Use text')
+  assert.ok(st.items[0].version>first.items[0].version)
+  assert.equal(st.items[0].status,'active')
+  assert.equal(st.items[0].previous,undefined)
+  assert.equal(st.pending.length,0)
+})
+
+test('a concurrent manual edit wins over a stale supersession',async t=>{
+  const {learn,c,scope}=policyFixture(t,async(_,ledger)=>{
+    const [old,note]=ledger.snapshotSync().items
+    if(!note)return
+    await ledger.transact(st=>updateItem(st,old.id,{content:'User override'},c,Date.now(),{scope}))
+    return {supersede:[{prior:old.id,by:note.id}]}
+  })
+  await learn('one','Draft A',[{type:'preference',content:'Draft A'}])
+  const st=await learn('two','Draft B',[{type:'preference',content:'Draft B'}])
+  assert.equal(st.items[0].content,'User override')
+  assert.equal(st.items[0].status,'active')
+  assert.equal(st.items[1].needsVerification,true)
+  assert.equal(st.pending.length,1)
+})
+
+test('stable navigation skips complete core notes but keeps the full ID for clipped notes',()=>{
+  const c=config(),scope='project:'+'3'.repeat(24),st=newState()
+  addItem(st,{scope,type:'preference',content:'Plain text',tags:['plain']},c,100)
+  const long=addItem(st,{scope,type:'preference',content:'long '.repeat(65),tags:['longer']},c,200)
+  const selected=injectSelection(st,c,scope)
+  assert.equal(selected.indexIds.length,1)
+  assert.equal(selected.indexIds[0],buildTopics(st,scope,c).find(x=>x.itemIds.includes(long.id)).id)
+  assert.ok(selected.text.includes('['+selected.indexIds[0]+']'))
+})
+
+test('list defaults to short active previews, with full content available by ID',async t=>{
+  const root=tempRoot('list'),c=config(),s=session(root,'list'),scope='project:'+projectId(s.header).id
+  const ledger=new Ledger({root:path.join(root,'profiles','test'),config:c})
+  await ledger.transact(st=>{
+    for(let i=0;i<13;i++)addItem(st,{scope,type:'fact',content:'example '+i+'🦉'.repeat(230),needsVerification:i===12},c,100+i)
+  })
+  const h=context()
+  apply(h.ctx,{profile:'test',memories_root:root,generate_memories:false,usage_tracking_enabled:false})
+  t.after(async()=>{h.dispose();await ledger.tail;cleanup(root)})
+  const call=(name,args)=>h.tools.get(name).execute(args,{agent:{session:s},callId:name})
+  const list=await call('memory_list',{})
+  assert.equal(list.total,12)
+  assert.equal(list.items.length,10)
+  assert.ok(list.truncated)
+  assert.equal(codePoints(list.items[0].content),180)
+  assert.equal(list.items[0].hasMore,true)
+  assert.ok(codePoints((await call('memory_get',{id:list.items[0].id})).item.content)>180)
+  assert.equal((await call('memory_list',{status:'provisional'})).items.length,1)
+})
+
+test('inherited routes survive a restart without borrowing another workspace model',async t=>{
+  const {e,ledger,scope}=policyFixture(t,undefined,{phase1_model:'',phase2_model:''})
+  const s=session(ledger.root,'original')
+  e.mockModel=null
+  e.agents=()=>[{id:s.id,model:{current:()=>({provider:'ds',model:'project-model'})}}]
+  e.callModel=async()=>JSON.stringify({summary:'',items:[{type:'decision',content:'Local only',confidence:.9,sourceSeqs:[0]}]})
+  await e.ingestHistorical(s,[user(0,'Local only'),assistant(1,'ok')])
+  await e.phase1Job(e.live.get(s.id))
+  const batch=ledger.snapshotSync().pending
+  assert.equal(batch[0].scope,scope)
+  assert.equal(batch[0].reviewRoute,'ds/project-model')
+  e.agents=()=>[{id:'unrelated',model:{current:()=>({provider:'foreign',model:'other'})}}]
+  assert.equal((await e.modelRoute('phase2_model',[s.id],batch)).model,'project-model')
+  assert.equal(await e.modelRoute('phase2_model',[s.id],[...batch,{reviewRoute:'ds/other'}]),null)
+  assert.equal(await e.modelRoute('phase2_model',[s.id],[{reviewRoute:'invalid'}]),null)
+  assert.equal(await e.modelRoute('phase1_model',s.id,batch),null)
+})
+
+test('pending review starts on root idle even without enough new messages',async t=>{
+  const {e,ledger,c,scope}=policyFixture(t)
+  await ledger.transact(st=>{
+    const item=addItem(st,{content:'Scoped',type:'decision',scope,sourceKind:'transcript',confidence:.95,needsVerification:true},c,100)
+    st.pending.push({id:'p',scope,itemIds:[item.id],sessionId:'past',createdAt:100})
+  })
+  let starts=0
+  e.scheduleConsolidate=()=>{starts++}
+  await e.start({waitForIdle:true})
+  assert.equal(starts,0)
+  const agent={id:'a',session:session(ledger.root,'s')}
+  e.onStatus(agent,'running')
+  assert.equal(starts,0)
+  e.onStatus(agent,'idle')
+  e.onStatus(agent,'idle')
+  assert.equal(starts,1)
+  await e.drain()
+  assert.equal(ledger.snapshotSync().pending.length,0)
 })

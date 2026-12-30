@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-codex-memory",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
-  "description": "Layered, inspectable DSH memory with experience extraction, progressive disclosure, relevance ranking and skill drafts.",
+  "description": "Scoped long-term memory for DeepSeek Harness with explicit tools, evidence-aware background review and on-demand retrieval.",
   "license": "MIT",
   "repository": {
     "type": "git",

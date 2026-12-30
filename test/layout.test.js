@@ -97,7 +97,7 @@ test('inspectable schema mirrors defaults and bounds, and the bundle patch point
   for (const needle of [
     '# dsh-codex-memory', '安装', '配置', '作用域', '两阶段', 'memory_search', 'memory_consolidate',
     'APPROVAL_UNAVAILABLE', 'max_concurrent_jobs', 'DSH_HOME', '已知限制', 'CODEX_MEMORY_HOST_RUNTIME',
-    '在dsh实现codex的记忆机制', '为什么值得装', 'https://github.com/xiaofang1998/dsh-codex-memory',
+    '为 DSH 提供 Codex 风格的长期记忆', '为什么值得装', 'https://github.com/xiaofang1998/dsh-codex-memory',
   ]) assert.ok(readme.includes(needle), `README missing ${needle}`)
 
   for (const locale of ['en', 'zh']) {
@@ -105,7 +105,7 @@ test('inspectable schema mirrors defaults and bounds, and the bundle patch point
     assert.ok(meta.title && meta.description, locale)
     assert.equal(meta.detail, locale === 'zh' ? 'docs/DETAIL.zh.md' : 'docs/DETAIL.md')
   }
-  assert.ok(JSON.parse(read('locale/zh.json')).meta.description.startsWith('在dsh实现codex的记忆机制'))
+  assert.ok(JSON.parse(read('locale/zh.json')).meta.description.startsWith('为 DSH 提供 Codex 风格的长期记忆'))
   for (const [file, detail] of [['docs/DETAIL.md', 'preview.svg'], ['docs/DETAIL.zh.md', 'preview.svg']]) {
     assert.match(read(file), new RegExp(`^!\\[[^\\]]*\\]\\(${detail.replace('.', '\\.')}\\)\\s*$`, 'm'))
   }

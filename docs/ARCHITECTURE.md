@@ -1,6 +1,8 @@
-# v0.2.0 记忆系统架构
+# v0.2.1 记忆系统架构
 
-本文说明 `dsh-codex-memory` v0.2.0 的模块边界、数据流、四层披露、后台调度，以及和 OpenAI Codex 公开记忆实现的对应关系。
+默认流程由 `src/policy.js` 筛选可长期复用的候选，`src/grounding.js` 可读取 Task Gate 的执行事实。后台审核先处理新候选和同项目的少量相关条目。核心与导航预算分别为 1200 和 800 字符，总上限 3000 字符。
+
+下文同时描述可选的扩展流程。任务总结、技能蒸馏和动态索引排序分别受 `experience_extraction_enabled`、`skill_distillation_enabled` 和 `relevance_ranking_enabled` 控制，三项默认关闭。主动搜索仍会计算相关性。
 
 ## 目标
 

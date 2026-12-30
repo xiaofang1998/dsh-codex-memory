@@ -16,11 +16,20 @@ export class RetrievalCache {
     }
     return row
   }
+  // The host claims user input before assembling the prompt, then commits it.
+  // Keep the preview separate from durable turn counts and history.
+  onClaim(session, message) {
+    const user = userEvent({ type: 'user/message', data: message })
+    if (!user) return
+    const row = this._get(session)
+    if (row) row.claimed = clip(user.text, 2000)
+  }
   onEvent(session, event) {
     const row = this._get(session); if (!row || !event) return
+    if (event.type === 'turn/end') delete row.claimed
     if (event.type === 'user/message') {
       const u = userEvent(event)
-      if (u) { row.turn++; row.texts.push(clip(u.text, 2000)); if (row.texts.length > 3) row.texts.shift(); row.updatedAt = Date.now() }
+      if (u) { delete row.claimed; row.turn++; row.texts.push(clip(u.text, 2000)); if (row.texts.length > 3) row.texts.shift(); row.updatedAt = Date.now() }
     } else if (event.type === 'tool/call') {
       const args = parseArguments(event.data?.arguments)
       for (const p of extractPaths(args)) row.paths.add(p)
@@ -49,6 +58,6 @@ export class RetrievalCache {
   features(session) {
     const row = this._get(session)
     if (!row) return { taskText: '', texts: [], paths: [], errors: [], cwd: session?.header?.cwd ?? '', turn: 0 }
-    return { taskText: row.texts.at(-1) ?? '', texts: [...row.texts], paths: [...row.paths], errors: [...row.errors], cwd: session?.header?.cwd ?? '', turn: row.turn }
+    return { taskText: row.claimed ?? row.texts.at(-1) ?? '', texts: [...row.texts], paths: [...row.paths], errors: [...row.errors], cwd: session?.header?.cwd ?? '', turn: row.turn }
   }
 }

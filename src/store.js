@@ -75,7 +75,7 @@ export function normalizeEvidenceRefs(refs, limit = 8) {
   const merged = new Map()
   for (const ref of Array.isArray(refs) ? refs : []) {
     if (!ref || !Number.isInteger(ref.seq) || ref.seq < 0) continue
-    merged.set(ref.seq, {
+    merged.set(JSON.stringify([ref.sessionId ?? null, ref.seq]), {
       kind: typeof ref.kind === 'string' && /^[a-z][a-z0-9_]{1,40}$/.test(ref.kind) ? ref.kind : 'event',
       seq: ref.seq,
       ...(typeof ref.sessionId === 'string' && ref.sessionId ? { sessionId: ref.sessionId } : {}),
@@ -191,6 +191,7 @@ export function updateItem(state, id, changes, config, now, { automatic = false,
     if (changes.pinned === true) updated.pinned = true; else if (changes.pinned === false) delete updated.pinned
     if (changes.status === 'active') { delete updated.archivedAt; delete updated.archiveReason; delete updated.staleReason }
   }
+  if (!updated.needsVerification) delete updated.previous
   if (content !== item.content || type !== item.type || key !== item.key || JSON.stringify(tags) !== JSON.stringify(item.tags)) state.rollouts = state.rollouts.filter(r => r.scope !== item.scope)
   if (!automatic && (content !== item.content || type !== item.type)) {
     updated.events = (item.events ?? []).map(e => ({ seq: e.seq, redacted: '' }))
@@ -261,15 +262,15 @@ function validRollouts(state) {
   return (state.rollouts ?? []).filter(r => r.valid !== false && r.status !== 'archived' && isSafeScope(r.scope) && Array.isArray(r.cites) && r.cites.length > 0
     && r.cites.every(id => state.items.some(i => i.id === id && i.valid && !i.needsVerification && i.scope === r.scope)))
 }
-export function render(state, config, { viewScope = 'all' } = {}) {
+export function render(state, config, { viewScope = 'all', now = Date.now() } = {}) {
   if (viewScope !== 'all' && !isSafeScope(viewScope)) throw new MemoryError('invalid_scope')
   const all = usableItems(state, viewScope)
   const rollouts = validRollouts(state).filter(r => r.scope === viewScope)
-  const fullSummary = buildMemorySummary(state, config, viewScope, { budget: config.max_summary_chars }) || ''
+  const fullSummary = buildMemorySummary(state, config, viewScope, { budget: config.max_summary_chars, now }) || ''
   const summary = fullSummary ? fullSummary : ''
   const rowSet = rawRows(all, config)
   const raw = '<!-- raw_memories v1 -->\n' + rowSet.map(r => r.text).join('\n\n') + (rowSet.length ? '\n' : '')
-  const manual = buildManual(state, config, viewScope)
+  const manual = buildManual(state, config, viewScope, { now })
   const files = { 'MEMORY.md': manual, 'raw_memories.md': raw }
   if (summary) files['memory_summary.md'] = summary + (summary.endsWith('\n') ? '' : '\n')
   for (const r of rollouts.slice(0, config.max_rollout_summaries)) {
@@ -277,9 +278,9 @@ export function render(state, config, { viewScope = 'all' } = {}) {
     const text = clip(r.summary, config.max_rollout_chars) + cited.map(i => '\n- ' + i.id + ': ' + clip(referenceText(i.content), config.max_item_chars)).join('')
     files['rollout_summaries/' + safeName('session', r.id) + '.md'] = '<!-- rollout_summary v1 -->\n<memory-entry scope="' + r.scope + '" id="' + r.id + '" session="' + r.id + '">\n' + referenceText(text) + '\n</memory-entry>\n'
   }
-  const tasks = (state.tasks ?? []).filter(t => t.scope === viewScope && t.status !== 'archived').sort((a, b) => timestampMs(b.updatedAt) - timestampMs(a.updatedAt)).slice(0, config.max_rollout_summaries)
+  const tasks = (state.tasks ?? []).filter(t => t.scope === viewScope && t.status === 'active').sort((a, b) => timestampMs(b.updatedAt) - timestampMs(a.updatedAt)).slice(0, config.max_rollout_summaries)
   for (const task of tasks) files['rollout_summaries/' + safeName('task', task.id) + '.md'] = taskMarkdown(task)
-  const skills = buildSkills(state, viewScope, config).filter(s => s.status !== 'archived').slice(0, 40)
+  const skills = buildSkills(state, viewScope, config, now).filter(s => s.status !== 'archived').slice(0, 40)
   for (const skill of skills) files['skills/' + skill.slug + '/SKILL.md'] = skillMarkdown(skill)
   const summaryEntries = summary.split('\n').filter(l => l.startsWith('- ')).length
   const capacities = {
@@ -294,11 +295,16 @@ export function render(state, config, { viewScope = 'all' } = {}) {
 }
 function derivedName(scope) { return scope === USER_SCOPE ? 'user' : 'projects/' + scope.slice(8) }
 export function renderViews(state, config) {
+  // The persisted view is verified byte for byte. Use the same time on
+  // every reload of a revision, including revisions written before this
+  // field was introduced. Live retrieval still uses the request clock.
+  const now = state.projectionAt ?? state.items.reduce((latest, item) =>
+    Math.max(latest, timestampMs(item.updatedAt), timestampMs(item.createdAt)), 0)
   const all = usableItems(state, 'all')
   const scopes = [...new Set(['user', ...state.items.filter(i => i.valid && isSafeScope(i.scope)).map(i => i.scope), ...validRollouts(state).map(r => r.scope), ...(state.tasks ?? []).map(t => t.scope).filter(isSafeScope), ...(state.skills ?? []).map(t => t.scope).filter(isSafeScope), ...state.tombstones.map(t => t.scope).filter(isSafeScope), ...state.pending.map(p => p.scope).filter(isSafeScope)])]
   const files = {}; const views = {}
   for (const scope of scopes) {
-    const view = render(state, config, { viewScope: scope })
+    const view = render(state, config, { viewScope: scope, now })
     views[scope] = view
     for (const [rel, text] of Object.entries(view.files)) files[derivedName(scope) + '/' + rel] = text
   }
@@ -329,6 +335,9 @@ export function addRollout(state, config, { scope, summary, cites, at, sessionId
   if (!valid.length) return undefined
   const clean = clip(redact(summary), config.max_rollout_chars)
   const id = sha(JSON.stringify([state.epoch, sessionId ?? '', at, clean, valid]), 12)
+  const prior = state.rollouts.find(r => r.valid && r.scope === scope && r.status === 'active' && r.summary === clean
+    && JSON.stringify(r.cites) === JSON.stringify(valid.slice(0, 24)))
+  if (prior) return prior
   state.rollouts = state.rollouts.filter(r => r.id !== id)
   const r = { id, scope, summary: clean, cites: valid.slice(0, 24), createdAt: at, updatedAt: at, sessionId: sessionId ?? null, valid: true, status: 'active', lastUsedAt: null, usageCount: 0, retrievalCount: 0, injectionCount: 0 }
   state.rollouts.push(r)
@@ -386,8 +395,9 @@ export function addTaskSummary(state, input, config, now) {
   const sourceHash = sha(JSON.stringify([scope, input.sessionId ?? '', task, outcome, summary, summaryData.keywords, input.taskGateId ?? '', input.taskGateVersion ?? '']), 24)
   const prior = (state.tasks ?? []).find(t => t.dedupeKey === sourceHash || (summaryData.taskGateId && t.taskGateId === summaryData.taskGateId && t.scope === scope))
   if (prior) {
-    const merged = { ...prior, ...summaryData, updatedAt: now, version: prior.version + 1, status: prior.status === 'active' ? 'active' : (input.status ?? prior.status), dedupeKey: prior.dedupeKey ?? sourceHash }
-    if (JSON.stringify({ ...merged, updatedAt: 0, version: 0 }) === JSON.stringify({ ...prior, updatedAt: 0, version: 0 })) return prior
+    const merged = { ...prior, ...summaryData, updatedAt: now, version: prior.version + 1, status: input.status ?? prior.status, dedupeKey: prior.dedupeKey ?? sourceHash }
+    if (JSON.stringify({ ...merged, status: prior.status, updatedAt: 0, version: 0 }) === JSON.stringify({ ...prior, updatedAt: 0, version: 0 })) return prior
+    if (merged.status === 'provisional') merged.lastVerifiedAt = null
     state.tasks[state.tasks.indexOf(prior)] = merged
     return merged
   }

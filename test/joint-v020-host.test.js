@@ -89,7 +89,7 @@ async function setup(t, { withBudget = true, withGate = true } = {}) {
     }
   }
   ctx.llm.registerAdapter(['mock'], new Adapter())
-  await ctx.plugin(libs.memory, { memories_root: tmp.path, profile: 'test', generate_memories: true, use_memories: true, min_idle_minutes: 0, min_session_messages: 2, consolidate_every: 1, consolidate_cooldown_hours: 0, phase1_model: 'mock/one', phase2_model: 'mock/two', max_retries: 0, model_timeout_ms: 3000, skill_min_successful_tasks: 3, log_stats: true })
+  await ctx.plugin(libs.memory, { experience_extraction_enabled: true, memories_root: tmp.path, profile: 'test', generate_memories: true, use_memories: true, min_idle_minutes: 0, min_session_messages: 2, consolidate_every: 1, consolidate_cooldown_hours: 0, phase1_model: 'mock/one', phase2_model: 'mock/two', max_retries: 0, model_timeout_ms: 3000, skill_min_successful_tasks: 3, log_stats: true })
   if (withBudget) await ctx.plugin(libs.budget, { storage_dir: path.join(tmp.path, 'snapshots'), disclosure_enabled: false })
   if (withGate) await ctx.plugin(libs.gate, {})
   const harness = await libs.kit.mountAgentLoopTestHarness(ctx)

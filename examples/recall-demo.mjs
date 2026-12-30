@@ -11,7 +11,7 @@ import { tempRoot, cleanup, user, assistant, session } from '../test/helpers.js'
 const toolCall = (seq, callId, name, args) => ({ seq, type: 'tool/call', data: { turn: 1, step: 1, callId, name, arguments: JSON.stringify(args) } })
 const toolResult = (seq, callId, text, isError) => ({ seq, type: 'tool/result', data: { turn: 1, step: 1, message: { role: 'tool', source: { kind: 'tool', callId }, toolCallId: callId, isError, content: [{ type: 'text', text }] }, ...(isError ? { error: { name: 'ToolError', code: 'ERR_MODULE_NOT_FOUND', message: 'missing module' } } : {}) } })
 
-const root = tempRoot('v020-demo'), cwd = path.resolve('.'), c = normalizeConfig({ phase1_model: 'mock/one', phase2_model: 'mock/two', min_idle_minutes: 0, min_session_messages: 4, consolidate_every: 1, consolidate_cooldown_hours: 0, max_retries: 0, model_timeout_ms: 2000 })
+const root = tempRoot('v020-demo'), cwd = path.resolve('.'), c = normalizeConfig({ experience_extraction_enabled: true, phase1_model: 'mock/one', phase2_model: 'mock/two', min_idle_minutes: 0, min_session_messages: 4, consolidate_every: 1, consolidate_cooldown_hours: 0, max_retries: 0, model_timeout_ms: 2000 })
 const profileRoot = path.join(root, 'profiles', 'demo')
 const ledger = new Ledger({ root: profileRoot, config: c })
 const engine = new MemoryEngine({ ledger, config: c, profile: 'demo', mockModel: async req => {
